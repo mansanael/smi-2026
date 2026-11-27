@@ -1,46 +1,50 @@
 <!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Attestation de participation</title>
-    <style>
-        body { font-family: DejaVu Sans, sans-serif; margin: 40px; color: #211D18; }
-        .header { text-align: center; border-bottom: 2px solid #1E3A5F; padding-bottom: 20px; margin-bottom: 30px; }
-        .header h1 { color: #1E3A5F; margin: 0; }
-        .header p { color: #5B5548; margin: 5px 0 0 0; }
-        .info { margin: 20px 0; }
-        .info table { width: 100%; border-collapse: collapse; }
-        .info table td { padding: 8px 0; }
-        .info .label { font-weight: bold; color: #5B5548; width: 30%; }
-        .info .value { color: #211D18; }
-        .footer { margin-top: 40px; text-align: center; font-size: 12px; color: #5B5548; border-top: 1px solid #E4EBF1; padding-top: 20px; }
-        .stamp { display: inline-block; border: 1px solid #3F7A4E; color: #3F7A4E; padding: 6px 12px; border-radius: 6px; font-size: 11px; margin-top: 10px; }
-    </style>
-</head>
+<html lang="fr"><head><meta charset="utf-8"><title>Attestation de participation</title>@include('pdfs._style')</head>
 <body>
-    <div class="header">
-        <h1>📜 Attestation de participation</h1>
-        <p>Application de gestion de tontine</p>
-    </div>
+<div class="entete">
+    <div class="ref">Édité le<br><strong>{{ $date->format('d/m/Y H:i') }}</strong></div>
+    <h1>Attestation de participation à une tontine</h1>
+    <div class="sous">{{ config('tontine.nom_service') }} — registre horodaté de la trésorière</div>
+</div>
 
-    <div class="info">
-        <table>
-            <tr><td class="label">Pot</td><td class="value">{{ $pot->nom }}</td></tr>
-            <tr><td class="label">Membre</td><td class="value">{{ $membre->nom }}</td></tr>
-            <tr><td class="label">Téléphone</td><td class="value">{{ $membre->telephone }}</td></tr>
-            <tr><td class="label">Période</td><td class="value">{{ $periode }}</td></tr>
-            <tr><td class="label">Total cotisé</td><td class="value">{{ number_format($total_cotise, 0, ',', ' ') }} FCFA</td></tr>
-            <tr><td class="label">Date de l'attestation</td><td class="value">{{ $date }}</td></tr>
-        </table>
-    </div>
+<p>Je soussigné(e), <strong>{{ $tresoriere->nomAffiche() }}</strong>, trésorier·e de la tontine <strong>« {{ $pot->nom }} »</strong>
+(téléphone {{ $tresoriere->telephone }}), atteste que :</p>
 
-    <div style="text-align: center; margin-top: 30px;">
-        <div class="stamp">✓ Attestation valide · Registre vérifié</div>
-    </div>
+<table class="infos">
+    <tr><td class="l">Membre</td><td><strong>{{ $membre->nom }}</strong></td></tr>
+    <tr><td class="l">Téléphone</td><td>{{ $membre->telephone }}</td></tr>
+    @if($membre->adresse)<tr><td class="l">Adresse</td><td>{{ $membre->adresse }}</td></tr>@endif
+    <tr><td class="l">Inscrit le</td><td>{{ $membre->created_at->format('d/m/Y') }} (consentement CDP le {{ $membre->consentement_date?->format('d/m/Y') }})</td></tr>
+    <tr><td class="l">Règles de la tontine</td><td>{{ number_format($pot->montant, 0, ',', ' ') }} FCFA par {{ $pot->libellePeriode() }}, début le {{ $pot->date_debut->format('d/m/Y') }}</td></tr>
+    @if($periode)<tr><td class="l">Période concernée</td><td>{{ $periode }}</td></tr>@endif
+    <tr><td class="l">Total des cotisations payées</td><td><strong>{{ number_format($situation['montant_paye'], 0, ',', ' ') }} FCFA</strong> ({{ $cotisations->count() }} versement(s))</td></tr>
+    <tr><td class="l">Montant dû à ce jour</td><td>{{ number_format($situation['montant_du'], 0, ',', ' ') }} FCFA</td></tr>
+    <tr><td class="l">Reste à payer</td><td>{{ number_format($situation['reste_a_payer'], 0, ',', ' ') }} FCFA</td></tr>
+    <tr><td class="l">Tour de bénéfice</td><td>
+        @if($membre->tour?->verse_le) A reçu le pot n° {{ $membre->tour->numero }} le {{ $membre->tour->verse_le->format('d/m/Y') }} ({{ number_format($membre->tour->montant_verse, 0, ',', ' ') }} FCFA)
+        @elseif($membre->tour) Prévu le {{ $membre->tour->date_prevue->format('d/m/Y') }} (tour n° {{ $membre->tour->numero }})
+        @else — @endif
+    </td></tr>
+    @if($pot->regle_sortie)<tr><td class="l">Règle de sortie acceptée</td><td>{{ $pot->regle_sortie }}</td></tr>@endif
+</table>
 
-    <div class="footer">
-        <p>Ce document atteste de la participation régulière du membre à la tontine.</p>
-        <p>Registre scellé cryptographiquement.</p>
-    </div>
-</body>
-</html>
+@if($membre->tour?->verse_le && $situation['reste_a_payer'] > 0)
+<div class="alerte">Ce membre a déjà reçu le pot et n'a pas réglé {{ number_format($situation['reste_a_payer'], 0, ',', ' ') }} FCFA de cotisations dues à ce jour.</div>
+@endif
+
+@if($cotisations->count())
+<h3 style="font-size:12px;color:#1E3A5F;margin:14px 0 6px">Détail des versements</h3>
+<table class="liste">
+    <thead><tr><th>Date</th><th>Référence</th><th>Moyen</th><th style="text-align:right">Montant</th></tr></thead>
+    <tbody>
+    @foreach($cotisations as $c)
+        <tr><td>{{ $c->date_paiement?->format('d/m/Y H:i') }}</td><td class="mono">{{ $c->reference }}</td><td>{{ $c->libelleMode() }}</td><td style="text-align:right">{{ number_format($c->montant, 0, ',', ' ') }}</td></tr>
+    @endforeach
+    </tbody>
+</table>
+@endif
+
+<table class="signatures"><tr><td>Signature de la trésorière</td><td>Visa (police, huissier, autorité)</td></tr></table>
+
+<div class="sceau"><span class="mono">Empreinte SHA-256 : {{ $empreinte }}</span><br>Chaque versement listé est vérifiable individuellement à l'adresse {{ url('/verifier') }}/[référence].</div>
+</body></html>

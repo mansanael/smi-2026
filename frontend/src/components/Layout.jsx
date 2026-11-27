@@ -1,31 +1,55 @@
-import { Outlet, Link, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import api from '../api';
+import { usePot } from '../PotContext';
 
-function Layout() {
+const liens = [
+  ['/tontines', 'Mes tontines'],
+  ['/membres', 'Membres'],
+  ['/paiements', 'Encaisser'],
+  ['/tours', 'Tours'],
+  ['/notifications', 'Rappels'],
+  ['/registre', 'Registre'],
+  ['/attestations', 'Attestations'],
+  ['/confidentialite', 'Confidentialité'],
+];
+
+export default function Layout() {
   const navigate = useNavigate();
+  const { pots, potId, setPotId } = usePot();
 
-  const handleLogout = () => {
+  const deconnexion = async () => {
+    try {
+      await api.post('/auth/logout');
+    } catch {
+      /* session déjà expirée */
+    }
     localStorage.removeItem('token');
     navigate('/');
   };
 
   return (
-    <div className="wrap">
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 0', borderBottom: '1px solid var(--line)' }}>
-        <h1 style={{ fontSize: 20, fontWeight: 'bold' }}>Tontine</h1>
-        <nav>
-          <Link to="/dashboard" style={{ marginRight: 16 }}>Mes pots</Link>
-          <Link to="/membres" style={{ marginRight: 16 }}>Membres</Link>
-          <Link to="/paiements" style={{ marginRight: 16 }}>Paiements</Link>
-          <Link to="/registre" style={{ marginRight: 16 }}>Registre</Link>
-          <Link to="/attestations" style={{ marginRight: 16 }}>Attestations</Link>
-          <button onClick={handleLogout} style={{ background: 'transparent', border: 'none', color: 'var(--brick)', cursor: 'pointer' }}>Déconnexion</button>
+    <>
+      <header className="nav">
+        <div className="nav-top">
+          <NavLink to="/tontines" className="brand">Tontine</NavLink>
+          {pots.length > 0 && (
+            <select className="pot-select" value={potId || ''} onChange={(e) => setPotId(e.target.value)} aria-label="Tontine active">
+              {pots.map((p) => (
+                <option key={p.id} value={p.id}>{p.nom}{p.archive ? ' (archivée)' : ''}</option>
+              ))}
+            </select>
+          )}
+          <button type="button" className="btn btn-sm" style={{ marginLeft: pots.length ? 0 : 'auto' }} onClick={deconnexion}>Sortir</button>
+        </div>
+        <nav className="nav-links">
+          {liens.map(([to, label]) => (
+            <NavLink key={to} to={to} className={({ isActive }) => (isActive ? 'active' : undefined)}>{label}</NavLink>
+          ))}
         </nav>
       </header>
-      <main style={{ padding: '20px 0' }}>
+      <main className="wrap">
         <Outlet />
       </main>
-    </div>
+    </>
   );
 }
-
-export default Layout;

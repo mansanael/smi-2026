@@ -1,11 +1,5 @@
 import { Navigate } from 'react-router-dom';
 
-function ProtectedRoute({ children }) {
-  const token = localStorage.getItem('token');
-  if (!token) {
-    return <Navigate to="/" replace />;
-  }
-  return children;
+export default function ProtectedRoute({ children }) {
+  return localStorage.getItem('token') ? children : <Navigate to="/" replace />;
 }
-
-export default ProtectedRoute;

@@ -1,10 +1,11 @@
-﻿/backend/vendor
+/backend/vendor
 /backend/.env
-/backend/storage
-/backend/bootstrap/cache
+/backend/bootstrap/cache/*.php
 /backend/node_modules
 /backend/.phpunit.cache
+/backend/.env.user_new
 /frontend/node_modules
 /frontend/dist
 /frontend/.env
 .DS_Store
+*.sqlite*

@@ -1,8 +1,20 @@
 <?php
 
-use Illuminate\Foundation\Inspiring;
-use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Schedule;
 
-Artisan::command('inspire', function () {
-    $this->comment(Inspiring::quote());
-})->purpose('Display an inspiring quote');
+/*
+| Tâches automatiques — à activer sur le serveur avec une seule ligne cron :
+|   * * * * * cd /chemin/backend && php artisan schedule:run >> /dev/null 2>&1
+*/
+
+// Vérifie auprès de l'agrégateur les paiements en attente (filet de sécurité si un IPN est perdu)
+Schedule::command('tontine:verifier-paiements')->everyFiveMinutes()->withoutOverlapping();
+
+// Rappels de cotisation, annonces de tour et escalades (chaque heure : respecte l'heure choisie par la trésorière)
+Schedule::command('tontine:rappels')->hourly()->withoutOverlapping();
+
+// Repli SMS des messages WhatsApp non lus après 24 h
+Schedule::command('tontine:repli-sms')->hourly()->withoutOverlapping();
+
+// Nettoyage des codes OTP expirés
+Schedule::command('model:prune', ['--model' => [\App\Models\OtpCode::class]])->daily();

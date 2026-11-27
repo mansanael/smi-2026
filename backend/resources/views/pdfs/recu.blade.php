@@ -1,46 +1,33 @@
 <!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Reçu de paiement</title>
-    <style>
-        body { font-family: DejaVu Sans, sans-serif; margin: 40px; color: #211D18; }
-        .header { text-align: center; border-bottom: 2px solid #1E3A5F; padding-bottom: 20px; margin-bottom: 30px; }
-        .header h1 { color: #1E3A5F; margin: 0; }
-        .header p { color: #5B5548; margin: 5px 0 0 0; }
-        .info { margin: 20px 0; }
-        .info table { width: 100%; border-collapse: collapse; }
-        .info table td { padding: 8px 0; }
-        .info .label { font-weight: bold; color: #5B5548; width: 30%; }
-        .info .value { color: #211D18; }
-        .footer { margin-top: 40px; text-align: center; font-size: 12px; color: #5B5548; border-top: 1px solid #E4EBF1; padding-top: 20px; }
-        .stamp { display: inline-block; border: 1px solid #3F7A4E; color: #3F7A4E; padding: 6px 12px; border-radius: 6px; font-size: 11px; margin-top: 10px; }
-    </style>
-</head>
+<html lang="fr"><head><meta charset="utf-8"><title>Reçu {{ $c->reference }}</title>@include('pdfs._style')</head>
 <body>
-    <div class="header">
-        <h1>💰 Reçu de paiement</h1>
-        <p>Application de gestion de tontine</p>
-    </div>
+<div class="entete">
+    <div class="ref">Reçu n°<br><strong>{{ $c->reference }}</strong></div>
+    <h1>Reçu de cotisation</h1>
+    <div class="sous">Tontine « {{ $pot->nom }} »</div>
+</div>
 
-    <div class="info">
-        <table>
-            <tr><td class="label">Pot</td><td class="value">{{ $pot->nom }}</td></tr>
-            <tr><td class="label">Membre</td><td class="value">{{ $membre->nom }}</td></tr>
-            <tr><td class="label">Téléphone</td><td class="value">{{ $membre->telephone }}</td></tr>
-            <tr><td class="label">Montant cotisé</td><td class="value">{{ number_format($montant, 0, ',', ' ') }} FCFA</td></tr>
-            <tr><td class="label">Référence</td><td class="value">{{ $reference }}</td></tr>
-            <tr><td class="label">Date du paiement</td><td class="value">{{ $date }}</td></tr>
-        </table>
-    </div>
+<p class="montant">{{ number_format($c->montant, 0, ',', ' ') }} FCFA</p>
 
-    <div style="text-align: center; margin-top: 30px;">
-        <div class="stamp">✓ Reçu valide · {{ $reference }}</div>
-    </div>
+<table class="infos">
+    <tr><td class="l">Membre</td><td><strong>{{ $membre->nom }}</strong> — {{ $membre->telephone }}</td></tr>
+    <tr><td class="l">Tontine</td><td>{{ $pot->nom }} ({{ number_format($pot->montant, 0, ',', ' ') }} FCFA par {{ $pot->libellePeriode() }})</td></tr>
+    <tr><td class="l">Moyen de paiement</td><td>{{ $c->libelleMode() }}@if($c->fournisseur) — via {{ ucfirst($c->fournisseur) }}@endif</td></tr>
+    @if($c->token_fournisseur)<tr><td class="l">Transaction opérateur</td><td class="mono">{{ $c->token_fournisseur }}</td></tr>@endif
+    @if($c->telephone_payeur)<tr><td class="l">Numéro payeur</td><td>{{ $c->telephone_payeur }}</td></tr>@endif
+    <tr><td class="l">Date et heure du paiement</td><td>{{ $c->date_paiement?->format('d/m/Y à H:i:s') }} (heure de Dakar)</td></tr>
+    <tr><td class="l">Encaissé par</td><td>{{ $tresoriere->nomAffiche() }} ({{ $tresoriere->telephone }})</td></tr>
+    <tr><td class="l">Total payé à ce jour</td><td>{{ number_format($situation['montant_paye'], 0, ',', ' ') }} FCFA</td></tr>
+    <tr><td class="l">Reste dû à ce jour</td><td>{{ number_format($situation['reste_a_payer'], 0, ',', ' ') }} FCFA</td></tr>
+    @if($c->note)<tr><td class="l">Note</td><td>{{ $c->note }}</td></tr>@endif
+</table>
 
-    <div class="footer">
-        <p>Ce reçu est une preuve de paiement opposable.</p>
-        <p>Registre scellé cryptographiquement.</p>
-    </div>
-</body>
-</html>
+<div class="sceau">
+    <strong>Document scellé.</strong> Ce reçu est enregistré dans le registre inaltérable de la trésorière.
+    Toute modification des informations ci-dessus change l'empreinte suivante :<br>
+    <span class="mono">SHA-256 : {{ $empreinte }}</span><br>
+    Vérifier l'authenticité : <span class="mono">{{ $url_verification }}</span>
+</div>
+
+<div class="pied">Émis le {{ now()->format('d/m/Y à H:i') }}. Conservez ce reçu : il constitue une preuve de paiement en cas de contestation.</div>
+</body></html>

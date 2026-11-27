@@ -3,60 +3,42 @@
 namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
+use App\Services\AuditService;
+use App\Services\PdfService;
 use Illuminate\Http\Request;
 
+/**
+ * F5 — Registre inaltérable et horodaté (propre à chaque trésorière).
+ */
 class RegistreController extends Controller
 {
     public function index(Request $request)
     {
-        $query = AuditLog::query();
+        $request->validate(['action' => ['nullable', 'string', 'max:50'], 'search' => ['nullable', 'string', 'max:100']]);
 
-        if ($request->has('action')) $query->where('action', $request->action);
-        if ($request->has('search')) {
-            $search = $request->search;
-            $query->where(function ($q) use ($search) {
-                $q->where('description', 'LIKE', "%$search%")
-                  ->orWhere('auteur', 'LIKE', "%$search%");
-            });
-        }
+        $logs = AuditLog::where('tresorier_id', $request->user()->id)
+            ->when($request->filled('action'), fn ($q) => $q->where('action', $request->input('action')))
+            ->when($request->filled('search'), function ($q) use ($request) {
+                $s = '%' . str_replace(['%', '_'], ['\%', '\_'], $request->input('search')) . '%';
+                $q->where(fn ($w) => $w->where('description', 'like', $s)->orWhere('auteur', 'like', $s));
+            })
+            ->orderByDesc('id')->limit(1000)->get();
 
-        return response()->json($query->orderBy('created_at', 'desc')->get());
+        return response()->json($logs);
     }
 
-    public function verifierIntegrite()
+    public function integrite(Request $request)
     {
-        $logs = AuditLog::all();
-        $verification = [];
-
-        foreach ($logs as $log) {
-            $data = [
-                'action' => $log->action,
-                'auteur' => $log->auteur,
-                'description' => $log->description,
-                'table' => $log->table_affectee,
-                'row_id' => $log->ligne_id,
-                'timestamp' => $log->created_at->timestamp,
-            ];
-            $signatureCalculee = hash('sha256', json_encode($data));
-
-            $verification[] = [
-                'id' => $log->id,
-                'signature_actuelle' => $log->signature_sha256,
-                'signature_calculee' => $signatureCalculee,
-                'valide' => $log->signature_sha256 === $signatureCalculee,
-            ];
-        }
-
-        $toutesValides = collect($verification)->every(fn($v) => $v['valide']);
-
-        return response()->json([
-            'message' => $toutesValides ? '✅ Registre intègre' : '❌ Registre modifié !',
-            'verification' => $verification,
-        ]);
+        return response()->json(AuditService::verifier($request->user()->id));
     }
 
-    public function exporter()
+    public function exporter(Request $request)
     {
-        return response()->json(['message' => 'Export PDF généré (simulation)', 'data' => AuditLog::all()]);
+        $verification = AuditService::verifier($request->user()->id);
+        AuditService::log('export_registre', 'Export PDF du registre (' . $verification['nombre_logs'] . ' écritures, intégrité : '
+            . ($verification['integrite'] ? 'OK' : 'ALTÉRÉ') . ')');
+
+        return $this->pdf(PdfService::registre($request->user(), AuditService::verifier($request->user()->id)),
+            'registre-audit-' . now()->format('Ymd-His') . '.pdf');
     }
 }

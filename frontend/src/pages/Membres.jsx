@@ -1,232 +1,328 @@
-import { useEffect, useState } from 'react';
-import api from '../api/client';
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import api, { erreur, imageProtegee, telecharger } from '../api';
+import { Alerte, EnTete, Modal, Pill, SansTontine } from '../components/Ui';
+import { dateHeure, fcfa, initiales, libelleMode, STATUT_COTISATION, STATUT_PAIEMENT, STATUT_TOUR, tel } from '../format';
+import { usePot } from '../PotContext';
 
-function Membres() {
-  const [membres, setMembres] = useState([]);
-  const [pots, setPots] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
-  const [selectedPotId, setSelectedPotId] = useState('');
-  const [formData, setFormData] = useState({
-    nom: '',
-    telephone: '',
-    adresse: '',
-    photo: null,
-    consentement: false,
-  });
-  const [documents, setDocuments] = useState({ recto: null, verso: null });
+const TYPES_DOC = { cni_recto: 'CNI recto', cni_verso: 'CNI verso', autre_garantie: 'Autre garantie' };
 
-  // Charger les pots et les membres
+function Avatar({ membre }) {
+  const [src, setSrc] = useState(null);
   useEffect(() => {
-    Promise.all([
-      api.get('/pots'),
-      // On récupère les membres du premier pot par défaut
-      api.get('/pots').then(res => {
-        const firstPot = res.data[0];
-        if (firstPot) {
-          setSelectedPotId(firstPot.id);
-          return api.get(`/pots/${firstPot.id}/membres`);
-        }
-        return Promise.resolve({ data: [] });
-      })
-    ])
-      .then(([potsRes, membresRes]) => {
-        setPots(potsRes.data);
-        setMembres(membresRes.data);
-        setLoading(false);
-      })
-      .catch(err => {
-        console.error(err);
-        setLoading(false);
-      });
-  }, []);
+    let url;
+    if (membre.a_photo) imageProtegee(`/membres/${membre.id}/photo`).then((u) => { url = u; setSrc(u); }).catch(() => {});
+    return () => url && URL.revokeObjectURL(url);
+  }, [membre.id, membre.a_photo, membre.updated_at]);
+  return <div className="avatar">{src ? <img src={src} alt="" /> : initiales(membre.nom)}</div>;
+}
 
-  // Charger les membres quand le pot change
-  const loadMembres = (potId) => {
-    setSelectedPotId(potId);
-    api.get(`/pots/${potId}/membres`)
-      .then(res => setMembres(res.data))
-      .catch(err => console.error(err));
-  };
+export default function Membres() {
+  const { pot, recharger: rechargerPots } = usePot();
+  const navigate = useNavigate();
+  const [membres, setMembres] = useState([]);
+  const [chargement, setChargement] = useState(true);
+  const [ajout, setAjout] = useState(false);
+  const [detail, setDetail] = useState(null);
+  const [filtre, setFiltre] = useState('');
+  const [err, setErr] = useState('');
+  const [ok, setOk] = useState('');
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!selectedPotId) {
-      alert('Veuillez sélectionner un pot.');
-      return;
-    }
+  const charger = useCallback(async () => {
+    if (!pot) return;
+    setChargement(true);
     try {
-      const form = new FormData();
-      form.append('pot_id', selectedPotId);
-      form.append('nom', formData.nom);
-      form.append('telephone', formData.telephone);
-      form.append('adresse', formData.adresse || '');
-      if (formData.photo) form.append('photo', formData.photo);
-      form.append('consentement', formData.consentement);
+      const { data } = await api.get('/membres', { params: { pot_id: pot.id } });
+      setMembres(data);
+    } catch (e) {
+      setErr(erreur(e));
+    } finally {
+      setChargement(false);
+    }
+  }, [pot?.id]);
 
-      const res = await api.post('/membres', form, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
+  useEffect(() => {
+    charger();
+  }, [charger]);
 
-      // Ajouter les CNI si présentes
-      if (documents.recto) {
-        const rectoForm = new FormData();
-        rectoForm.append('type', 'cni_recto');
-        rectoForm.append('fichier', documents.recto);
-        await api.post(`/membres/${res.data.id}/documents`, rectoForm, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
-      }
-      if (documents.verso) {
-        const versoForm = new FormData();
-        versoForm.append('type', 'cni_verso');
-        versoForm.append('fichier', documents.verso);
-        await api.post(`/membres/${res.data.id}/documents`, versoForm, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
-      }
+  if (!pot) return <SansTontine />;
 
-      setMembres([...membres, res.data]);
-      setShowForm(false);
-      setFormData({ nom: '', telephone: '', adresse: '', photo: null, consentement: false });
-      setDocuments({ recto: null, verso: null });
-    } catch (err) {
-      alert(err.response?.data?.message || 'Erreur');
+  const visibles = membres.filter((m) => !filtre || m.nom.toLowerCase().includes(filtre.toLowerCase()) || m.telephone.includes(filtre.replace(/\s/g, '')));
+
+  const rappel = async (m) => {
+    setErr('');
+    setOk('');
+    try {
+      const { data } = await api.post('/notifications/rappel', { membre_id: m.id });
+      setOk(`${m.nom} : ${data.message}`);
+    } catch (e) {
+      setErr(`${m.nom} : ${erreur(e)}`);
     }
   };
 
-  if (loading) return <p>Chargement...</p>;
+  const apresChangement = async (msg) => {
+    if (msg) setOk(msg);
+    await Promise.all([charger(), rechargerPots()]);
+  };
 
   return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' }}>
-        <h2 style={{ fontSize: '22px', fontWeight: 600, color: 'var(--indigo-dark)' }}>Membres</h2>
-        <button className="btn btn-gold" onClick={() => setShowForm(!showForm)}>
-          {showForm ? 'Annuler' : '+ Ajouter un membre'}
-        </button>
+    <>
+      <EnTete eyebrow="F2 · F3 · MEMBRES" titre={`Membres — ${pot.nom}`}>
+        Ordre des tours, situation de chaque membre et dossier de garanties (CNI chiffrées).
+      </EnTete>
+      <Alerte onClose={() => setErr('')}>{err}</Alerte>
+      <Alerte type="ok" onClose={() => setOk('')}>{ok}</Alerte>
+
+      <div className="actions" style={{ marginTop: 0, marginBottom: 12 }}>
+        {!pot.archive && <button type="button" className="btn btn-primary" onClick={() => setAjout(true)}>+ Ajouter un membre</button>}
+        <div className="field" style={{ flex: 1, minWidth: 180 }}>
+          <input placeholder="Rechercher un nom ou un numéro" value={filtre} onChange={(e) => setFiltre(e.target.value)} aria-label="Rechercher" />
+        </div>
       </div>
 
-      {/* Sélecteur de pot */}
-      {pots.length > 0 && (
-        <div style={{ marginBottom: '16px' }}>
-          <label style={{ marginRight: '8px', fontWeight: 500 }}>Pot :</label>
-          <select
-            value={selectedPotId}
-            onChange={(e) => loadMembres(Number(e.target.value))}
-            className="input"
-            style={{ width: 'auto', minHeight: '48px', padding: '8px 16px' }}
-          >
-            {pots.map(pot => (
-              <option key={pot.id} value={pot.id}>{pot.nom}</option>
-            ))}
-          </select>
+      {chargement ? <div className="empty">Chargement…</div> : visibles.length === 0 ? (
+        <div className="empty">Aucun membre. Ajoutez les membres dans l’ordre où ils recevront le pot.</div>
+      ) : (
+        <div className="liste">
+          {visibles.map((m) => (
+            <div className="ligne" key={m.id}>
+              <Avatar membre={m} />
+              <div className="corps" role="button" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => setDetail(m)} onKeyDown={(e) => e.key === 'Enter' && setDetail(m)}>
+                <div className="nom"><span className="rang">Tour {m.tour_numero ?? m.ordre_tour}</span> {m.nom}</div>
+                <div className="meta">{tel(m.telephone)}{m.a_whatsapp ? ' · WhatsApp' : ' · SMS uniquement'} · payé {fcfa(m.montant_paye)}{m.reste_a_payer > 0 ? ` · doit ${fcfa(m.reste_a_payer)}` : ''}</div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+                  <Pill map={STATUT_PAIEMENT} valeur={m.statut_paiement} />
+                  <Pill map={STATUT_TOUR} valeur={m.statut_tour} />
+                  <span className={`pill ${m.dossier === 'complet' ? 'p-ok' : 'p-wait'}`}>{m.dossier === 'complet' ? 'CNI complète' : 'CNI manquante'}</span>
+                  {m.jours_retard > 0 && <span className="pill p-warn">{m.jours_retard} j de retard</span>}
+                </div>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <button type="button" className="btn btn-sm btn-gold" onClick={() => navigate(`/paiements?membre=${m.id}`)}>Encaisser</button>
+                {m.reste_a_payer > 0 && <button type="button" className="btn btn-sm" onClick={() => rappel(m)}>Rappel</button>}
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
-      {/* Formulaire d’ajout */}
-      {showForm && (
-        <form onSubmit={handleSubmit} style={{ background: 'var(--paper)', padding: '24px', borderRadius: '10px', border: '1px solid var(--line)', marginBottom: '24px' }}>
-          <div className="form-grid">
-            <div className="field">
-              <label>Nom complet</label>
-              <input
-                type="text"
-                className="input"
-                placeholder="Ex. Fatou Diop"
-                value={formData.nom}
-                onChange={(e) => setFormData({ ...formData, nom: e.target.value })}
-                required
-              />
-            </div>
-            <div className="field">
-              <label>Téléphone</label>
-              <input
-                type="text"
-                className="input"
-                placeholder="+221 77 000 00 00"
-                value={formData.telephone}
-                onChange={(e) => setFormData({ ...formData, telephone: e.target.value })}
-                required
-              />
-            </div>
-            <div className="field">
-              <label>Adresse</label>
-              <input
-                type="text"
-                className="input"
-                placeholder="Ex. HLM Grand Yoff, villa 12"
-                value={formData.adresse}
-                onChange={(e) => setFormData({ ...formData, adresse: e.target.value })}
-              />
-            </div>
-            <div className="field">
-              <label>Photo</label>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={(e) => setFormData({ ...formData, photo: e.target.files[0] })}
-                className="input"
-              />
-            </div>
-            <div className="field" style={{ gridColumn: '1 / -1' }}>
-              <label>Pièce d'identité — Recto</label>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={(e) => setDocuments({ ...documents, recto: e.target.files[0] })}
-                className="input"
-              />
-            </div>
-            <div className="field" style={{ gridColumn: '1 / -1' }}>
-              <label>Pièce d'identité — Verso</label>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={(e) => setDocuments({ ...documents, verso: e.target.files[0] })}
-                className="input"
-              />
-            </div>
-            <div className="consent" style={{ gridColumn: '1 / -1' }}>
-              <div className="checkbox"></div>
-              <label>
-                J'ai obtenu le consentement du membre pour conserver sa pièce d'identité (recto et verso), conformément au CDP.
-              </label>
-              <input
-                type="checkbox"
-                checked={formData.consentement}
-                onChange={(e) => setFormData({ ...formData, consentement: e.target.checked })}
-                style={{ marginLeft: '8px' }}
-                required
-              />
-            </div>
-          </div>
-          <button type="submit" className="btn btn-primary" style={{ marginTop: '16px' }}>
-            Enregistrer
-          </button>
-        </form>
-      )}
-
-      {/* Liste des membres */}
-      {membres.length === 0 ? (
-        <p>Aucun membre dans ce pot.</p>
-      ) : (
-        membres.map(m => (
-          <div key={m.id} className="member-row">
-            <div className="avatar">{m.nom.charAt(0)}</div>
-            <div>
-              <div className="member-name">{m.nom}</div>
-              <div className="member-phone">📱 {m.telephone}</div>
-            </div>
-            <div className="spacer"></div>
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <button className="btn btn-ghost btn-sm" style={{ minHeight: '36px' }}>Voir CNI</button>
-              <button className="btn btn-ghost btn-sm" style={{ minHeight: '36px', color: 'var(--brick)' }}>Supprimer</button>
-            </div>
-          </div>
-        ))
-      )}
-    </div>
+      {ajout && <AjoutMembre pot={pot} onClose={() => setAjout(false)} onFait={async (m) => { setAjout(false); await apresChangement(`${m.nom} ajouté(e) au tour n° ${m.ordre_tour}.`); }} />}
+      {detail && <DetailMembre membreId={detail.id} total={membres.length} onClose={() => setDetail(null)} onChange={apresChangement} />}
+    </>
   );
 }
 
-export default Membres;
+function AjoutMembre({ pot, onClose, onFait }) {
+  const [f, setF] = useState({ nom: '', telephone: '', adresse: '', a_whatsapp: true, consentement: false });
+  const [fichiers, setFichiers] = useState({});
+  const [envoi, setEnvoi] = useState(false);
+  const [err, setErr] = useState('');
+
+  const soumettre = async (e) => {
+    e.preventDefault();
+    setErr('');
+    setEnvoi(true);
+    const fd = new FormData();
+    fd.append('pot_id', pot.id);
+    fd.append('nom', f.nom);
+    fd.append('telephone', f.telephone);
+    if (f.adresse) fd.append('adresse', f.adresse);
+    fd.append('a_whatsapp', f.a_whatsapp ? '1' : '0');
+    fd.append('consentement', f.consentement ? '1' : '0');
+    Object.entries(fichiers).forEach(([k, v]) => v && fd.append(k, v));
+    try {
+      const { data } = await api.post('/membres', fd);
+      onFait(data);
+    } catch (e2) {
+      setErr(erreur(e2));
+    } finally {
+      setEnvoi(false);
+    }
+  };
+
+  const fichier = (cle, label, accept = 'image/*,application/pdf') => (
+    <div className="field">
+      <label htmlFor={`f-${cle}`}>{label}</label>
+      <input id={`f-${cle}`} type="file" accept={accept} capture="environment" onChange={(e) => setFichiers((x) => ({ ...x, [cle]: e.target.files[0] }))} />
+    </div>
+  );
+
+  return (
+    <Modal titre="Ajouter un membre" onClose={onClose}>
+      <Alerte onClose={() => setErr('')}>{err}</Alerte>
+      <form onSubmit={soumettre}>
+        <div className="form">
+          <div className="field full">
+            <label htmlFor="m-nom">Prénom et nom</label>
+            <input id="m-nom" value={f.nom} onChange={(e) => setF({ ...f, nom: e.target.value })} required />
+          </div>
+          <div className="field">
+            <label htmlFor="m-tel">Téléphone</label>
+            <input id="m-tel" type="tel" inputMode="tel" placeholder="77 123 45 67" value={f.telephone} onChange={(e) => setF({ ...f, telephone: e.target.value })} required />
+          </div>
+          <div className="field">
+            <label htmlFor="m-adr">Adresse / quartier</label>
+            <input id="m-adr" value={f.adresse} onChange={(e) => setF({ ...f, adresse: e.target.value })} placeholder="Ex. Keur Massar, unité 3" />
+          </div>
+          <label className="check field full">
+            <input type="checkbox" checked={f.a_whatsapp} onChange={(e) => setF({ ...f, a_whatsapp: e.target.checked })} />
+            <span>Ce numéro a WhatsApp (sinon les messages partent par SMS)</span>
+          </label>
+          {fichier('photo', 'Photo du membre', 'image/*')}
+          {fichier('cni_recto', 'CNI — recto')}
+          {fichier('cni_verso', 'CNI — verso')}
+          <label className="check field full" style={{ background: 'var(--gold-tint)' }}>
+            <input type="checkbox" checked={f.consentement} onChange={(e) => setF({ ...f, consentement: e.target.checked })} required />
+            <span>
+              Le membre accepte que ses informations et sa pièce d’identité soient conservées de façon chiffrée par la trésorière
+              pour la gestion de la tontine, et sait qu’il peut demander à les consulter, les corriger ou les supprimer (loi n° 2008-12).
+            </span>
+          </label>
+        </div>
+        <p className="sub" style={{ marginTop: 10 }}>Il recevra le pot au tour n° {pot.membres_count + 1} (modifiable ensuite).</p>
+        <div className="actions">
+          <button className="btn btn-primary" disabled={envoi || !f.consentement}>{envoi ? 'Enregistrement…' : 'Ajouter'}</button>
+          <button type="button" className="btn" onClick={onClose}>Annuler</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function DetailMembre({ membreId, total, onClose, onChange }) {
+  const [m, setM] = useState(null);
+  const [form, setForm] = useState(null);
+  const [err, setErr] = useState('');
+  const [ok, setOk] = useState('');
+  const [occupe, setOccupe] = useState(false);
+
+  const charger = useCallback(async () => {
+    try {
+      const { data } = await api.get(`/membres/${membreId}`);
+      setM(data);
+      setForm({ nom: data.nom, telephone: tel(data.telephone), adresse: data.adresse || '', a_whatsapp: data.a_whatsapp, ordre_tour: data.ordre_tour });
+    } catch (e) {
+      setErr(erreur(e));
+    }
+  }, [membreId]);
+
+  useEffect(() => {
+    charger();
+  }, [charger]);
+
+  const action = async (fn, msg) => {
+    setErr('');
+    setOk('');
+    setOccupe(true);
+    try {
+      await fn();
+      setOk(msg);
+      await charger();
+      onChange();
+    } catch (e) {
+      setErr(erreur(e));
+    } finally {
+      setOccupe(false);
+    }
+  };
+
+  const enregistrer = (e) => {
+    e.preventDefault();
+    action(() => api.patch(`/membres/${membreId}`, { ...form, ordre_tour: Number(form.ordre_tour) }), 'Modifications enregistrées.');
+  };
+
+  const ajouterDoc = (type, file) => {
+    if (!file) return;
+    const fd = new FormData();
+    fd.append('type', type);
+    fd.append('fichier', file);
+    action(() => api.post(`/membres/${membreId}/documents`, fd), 'Document ajouté et chiffré.');
+  };
+
+  const nouvellePhoto = (file) => {
+    if (!file) return;
+    const fd = new FormData();
+    fd.append('photo', file);
+    action(() => api.post(`/membres/${membreId}/photo`, fd), 'Photo mise à jour.');
+  };
+
+  const retirer = () => {
+    if (!window.confirm(`Retirer ${m.nom} de la tontine ? Son historique de paiements est conservé.`)) return;
+    action(() => api.delete(`/membres/${membreId}`), 'Membre retiré.').then(onClose);
+  };
+
+  if (!m || !form) return <Modal titre="Membre" onClose={onClose}><Alerte>{err}</Alerte><div className="empty">Chargement…</div></Modal>;
+
+  return (
+    <Modal titre={m.nom} onClose={onClose}>
+      <Alerte onClose={() => setErr('')}>{err}</Alerte>
+      <Alerte type="ok" onClose={() => setOk('')}>{ok}</Alerte>
+
+      <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+        <Avatar membre={m} />
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <Pill map={STATUT_PAIEMENT} valeur={m.statut_paiement} />
+          <Pill map={STATUT_TOUR} valeur={m.statut_tour} />
+        </div>
+      </div>
+      <div className="stats">
+        <div className="stat"><span>Payé</span><strong>{fcfa(m.montant_paye)}</strong></div>
+        <div className="stat"><span>Dû à ce jour</span><strong>{fcfa(m.montant_du)}</strong></div>
+        <div className="stat"><span>Reste</span><strong style={{ color: m.reste_a_payer ? 'var(--brick)' : undefined }}>{fcfa(m.reste_a_payer)}</strong></div>
+        <div className="stat"><span>Son tour</span><strong>{m.tour_date ? `n° ${m.tour_numero} · ${new Date(m.tour_date).toLocaleDateString('fr-FR')}` : '—'}</strong></div>
+      </div>
+
+      <div className="actions">
+        <button type="button" className="btn btn-sm" disabled={occupe} onClick={() => telecharger(`/membres/${m.id}/attestation`, `attestation-${m.id}.pdf`).catch((e) => setErr(erreur(e)))}>Attestation PDF</button>
+        <label className="btn btn-sm">Nouvelle photo<input type="file" accept="image/*" capture="user" hidden onChange={(e) => nouvellePhoto(e.target.files[0])} /></label>
+        {m.statut_tour !== 'a_recu' && <button type="button" className="btn btn-sm btn-danger" disabled={occupe} onClick={retirer}>Retirer de la tontine</button>}
+      </div>
+
+      <h3 style={{ fontSize: 15, margin: '16px 0 8px' }}>Dossier (pièces chiffrées)</h3>
+      <div className="liste">
+        {m.documents.map((d) => (
+          <div className="ligne" key={d.id}>
+            <div className="corps"><div className="nom">{TYPES_DOC[d.type]}</div><div className="meta">{d.nom_original} · ajouté le {dateHeure(d.created_at)}</div></div>
+            <button type="button" className="btn btn-sm" onClick={() => telecharger(`/documents/${d.id}/voir`, d.nom_original, { ouvrir: true }).catch((e) => setErr(erreur(e)))}>Voir</button>
+            <button type="button" className="btn btn-sm btn-danger" onClick={() => window.confirm('Supprimer ce document ?') && action(() => api.delete(`/documents/${d.id}`), 'Document supprimé.')}>×</button>
+          </div>
+        ))}
+      </div>
+      <div className="actions">
+        {Object.entries(TYPES_DOC).map(([k, v]) => (
+          <label key={k} className="btn btn-sm">+ {v}<input type="file" accept="image/*,application/pdf" capture="environment" hidden onChange={(e) => ajouterDoc(k, e.target.files[0])} /></label>
+        ))}
+      </div>
+
+      <h3 style={{ fontSize: 15, margin: '16px 0 8px' }}>Informations</h3>
+      <form onSubmit={enregistrer}>
+        <div className="form">
+          <div className="field"><label htmlFor="d-nom">Nom</label><input id="d-nom" value={form.nom} onChange={(e) => setForm({ ...form, nom: e.target.value })} /></div>
+          <div className="field"><label htmlFor="d-tel">Téléphone</label><input id="d-tel" type="tel" value={form.telephone} onChange={(e) => setForm({ ...form, telephone: e.target.value })} /></div>
+          <div className="field"><label htmlFor="d-adr">Adresse</label><input id="d-adr" value={form.adresse} onChange={(e) => setForm({ ...form, adresse: e.target.value })} /></div>
+          <div className="field">
+            <label htmlFor="d-ordre">Rang du tour (1 à {total})</label>
+            <input id="d-ordre" type="number" min="1" max={total} value={form.ordre_tour} disabled={m.statut_tour === 'a_recu'} onChange={(e) => setForm({ ...form, ordre_tour: e.target.value })} />
+          </div>
+          <label className="check field full"><input type="checkbox" checked={form.a_whatsapp} onChange={(e) => setForm({ ...form, a_whatsapp: e.target.checked })} /><span>A WhatsApp</span></label>
+        </div>
+        <div className="actions"><button className="btn btn-primary" disabled={occupe}>Enregistrer</button></div>
+      </form>
+
+      <h3 style={{ fontSize: 15, margin: '16px 0 8px' }}>Historique des paiements</h3>
+      {m.cotisations.length === 0 ? <div className="empty">Aucun paiement.</div> : (
+        <div className="table-wrap">
+          <table className="t">
+            <thead><tr><th>Date</th><th>Montant</th><th>Moyen</th><th>Statut</th></tr></thead>
+            <tbody>
+              {m.cotisations.map((c) => (
+                <tr key={c.id}><td>{dateHeure(c.date_paiement || c.created_at)}</td><td>{fcfa(c.montant)}</td><td>{libelleMode(c.mode_paiement)}</td><td><Pill map={STATUT_COTISATION} valeur={c.statut} /></td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="sub" style={{ marginTop: 12 }}>Consentement CDP recueilli le {dateHeure(m.consentement_date)}.</p>
+    </Modal>
+  );
+}

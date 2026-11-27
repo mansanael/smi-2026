@@ -3,64 +3,86 @@
 namespace App\Http\Controllers;
 
 use App\Models\Membre;
+use App\Models\NotificationEnvoyee;
+use App\Services\AuditService;
+use App\Services\Messages;
 use App\Services\NotificationService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
-use App\Services\AuditService;
 
+/**
+ * F6 — Rappels WhatsApp (repli SMS) et escalade par appel vocal.
+ */
 class NotificationController extends Controller
 {
-    public function rappelCotisation(Request $request)
+    public function __construct(private readonly NotificationService $notifications)
     {
-        $request->validate([
-            'membre_id' => 'required|exists:membres,id',
-            'urgence' => 'sometimes|boolean',
-        ]);
-
-        $membre = Membre::find($request->membre_id);
-        if ($membre->pot->tresorier_id !== Auth::id()) return response()->json(['message' => 'Non autorisé'], 403);
-
-        $message = "📅 Rappel : votre cotisation est due pour le pot '{$membre->pot->nom}'. Merci de régulariser.";
-        $urgence = $request->urgence ?? false;
-
-        NotificationService::sendRappel($membre->telephone, $message, $urgence);
-        AuditService::log('envoi_rappel', "Envoi d'un rappel à {$membre->nom} (urgence: " . ($urgence ? 'oui' : 'non') . ")", 'notifications', $membre->id);
-
-        return response()->json(['message' => 'Rappel envoyé', 'membre' => $membre->nom, 'telephone' => $membre->telephone, 'urgence' => $urgence]);
     }
 
-    public function envoyerRecu(Request $request)
+    public function index(Request $request)
     {
-        $request->validate([
-            'membre_id' => 'required|exists:membres,id',
-            'montant' => 'required|numeric|min:1',
-            'pot_nom' => 'required|string',
-        ]);
+        $request->validate(['membre_id' => ['nullable', 'integer'], 'pot_id' => ['nullable', 'integer']]);
 
-        $membre = Membre::find($request->membre_id);
-        if ($membre->pot->tresorier_id !== Auth::id()) return response()->json(['message' => 'Non autorisé'], 403);
+        $liste = NotificationEnvoyee::with('membre:id,nom,pot_id')
+            ->where('tresorier_id', $request->user()->id)
+            ->when($request->filled('membre_id'), fn ($q) => $q->where('membre_id', $request->integer('membre_id')))
+            ->when($request->filled('pot_id'), fn ($q) => $q->whereHas('membre', fn ($m) => $m->where('pot_id', $request->integer('pot_id'))))
+            ->latest('id')->limit(300)->get();
 
-        $message = "✅ Reçu de paiement\nPot : {$request->pot_nom}\nMembre : {$membre->nom}\nMontant : {$request->montant} FCFA\nDate : " . now()->format('d/m/Y H:i') . "\nMerci pour votre confiance.";
-
-        NotificationService::sendWhatsApp($membre->telephone, $message, 'recu');
-        AuditService::log('envoi_recu', "Envoi d'un reçu à {$membre->nom}", 'notifications', $membre->id);
-
-        return response()->json(['message' => 'Reçu envoyé par WhatsApp', 'membre' => $membre->nom, 'telephone' => $membre->telephone]);
+        return response()->json($liste);
     }
 
-    public function escaladeAppel(Request $request)
+    public function rappel(Request $request)
     {
-        $request->validate([
-            'membre_id' => 'required|exists:membres,id',
-            'message' => 'required|string',
+        $data = $request->validate([
+            'membre_id' => ['required', 'integer', 'exists:membres,id'],
+            'urgence' => ['sometimes', 'boolean'],
         ]);
+        $membre = $this->autoriserMembre(Membre::with('pot', 'tour')->findOrFail($data['membre_id']));
+        $s = $membre->situation();
+        $pot = $membre->pot;
 
-        $membre = Membre::find($request->membre_id);
-        if ($membre->pot->tresorier_id !== Auth::id()) return response()->json(['message' => 'Non autorisé'], 403);
+        $reste = $s['reste_a_payer'] > 0 ? $s['reste_a_payer'] : (int) $pot->montant;
+        $echeance = $s['reste_a_payer'] > 0
+            ? $pot->dateEcheance(intdiv($s['montant_paye'], max(1, $pot->montant)) + 1)
+            : $pot->dateEcheance(min($pot->nombreEcheances(), $s['echeances_echues'] + 1));
 
-        NotificationService::call($membre->telephone, "🔴 URGENT : " . $request->message);
-        AuditService::log('escalade_appel', "Appel vocal d'escalade envoyé à {$membre->nom}", 'notifications', $membre->id);
+        $urgent = $request->boolean('urgence');
+        [$texte, $vars] = $urgent && $s['jours_retard'] > 0
+            ? Messages::escalade($membre, $pot, $reste, $s['jours_retard'])
+            : Messages::rappel($membre, $pot, $reste, $echeance->format('d/m/Y'));
 
-        return response()->json(['message' => 'Appel vocal déclenché', 'membre' => $membre->nom, 'telephone' => $membre->telephone]);
+        $tentatives = $this->notifications->notifierMembre($membre, $urgent ? 'escalade' : 'rappel', $texte, $vars, null, $urgent);
+
+        AuditService::log('envoi_rappel', ($urgent ? 'Rappel URGENT' : 'Rappel') . " envoyé à « {$membre->nom} » ("
+            . collect($tentatives)->map(fn ($n) => "{$n->canal} : {$n->statut}")->implode(', ') . ')', 'membres', $membre->id);
+
+        return $this->reponse($tentatives);
+    }
+
+    public function appel(Request $request)
+    {
+        $data = $request->validate([
+            'membre_id' => ['required', 'integer', 'exists:membres,id'],
+            'message' => ['nullable', 'string', 'max:500'],
+        ]);
+        $membre = $this->autoriserMembre(Membre::with('pot', 'tour')->findOrFail($data['membre_id']));
+        $texte = $data['message'] ?? null ?: Messages::appelVocal($membre, $membre->pot, max($membre->situation()['reste_a_payer'], 0));
+
+        $n = $this->notifications->appelerMembre($membre, $texte);
+        AuditService::log('escalade_appel', "Appel vocal d'escalade à « {$membre->nom} » : {$n->statut}", 'membres', $membre->id);
+
+        return $this->reponse([$n]);
+    }
+
+    private function reponse(array $tentatives)
+    {
+        $ok = collect($tentatives)->firstWhere('statut', 'envoye');
+        $noms = ['whatsapp' => 'WhatsApp', 'sms' => 'SMS', 'appel' => 'appel vocal'];
+
+        return response()->json([
+            'message' => $ok ? 'Envoyé par ' . $noms[$ok->canal] . '.' : 'Échec de l’envoi : ' . (collect($tentatives)->last()?->erreur ?? 'inconnu'),
+            'succes' => (bool) $ok,
+            'envois' => $tentatives,
+        ], $ok ? 200 : 502);
     }
 }

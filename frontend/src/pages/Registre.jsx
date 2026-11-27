@@ -1,73 +1,78 @@
-import { useState, useEffect } from 'react';
-import api from '../api/client';
+import { useCallback, useEffect, useState } from 'react';
+import api, { erreur, telecharger } from '../api';
+import { Alerte, EnTete } from '../components/Ui';
 
-function Registre() {
-  const [logs, setLogs] = useState([]);
-  const [filter, setFilter] = useState('');
-  const [verification, setVerification] = useState(null);
+export default function Registre() {
+  const [lignes, setLignes] = useState([]);
+  const [recherche, setRecherche] = useState('');
+  const [verif, setVerif] = useState(null);
+  const [occupe, setOccupe] = useState(false);
+  const [err, setErr] = useState('');
 
-  useEffect(() => {
-    api.get('/registre').then(res => setLogs(res.data));
+  const charger = useCallback(async (search = '') => {
+    try {
+      const { data } = await api.get('/registre', { params: search ? { search } : {} });
+      setLignes(data);
+    } catch (e) {
+      setErr(erreur(e));
+    }
   }, []);
 
-  const verifierIntegrite = async () => {
-    const res = await api.get('/registre/verifier');
-    setVerification(res.data);
+  useEffect(() => {
+    charger();
+  }, [charger]);
+
+  const verifier = async () => {
+    setOccupe(true);
+    try {
+      const { data } = await api.get('/registre/integrite');
+      setVerif(data);
+    } catch (e) {
+      setErr(erreur(e));
+    } finally {
+      setOccupe(false);
+    }
   };
 
+  const alteres = new Set((verif?.verification || []).filter((v) => !v.valide).map((v) => v.id));
+
   return (
-    <div>
-      <h2 style={{ fontSize: 22, fontWeight: 600, color: 'var(--indigo-dark)', marginBottom: 16 }}>Registre inaltérable</h2>
+    <>
+      <EnTete eyebrow="F5 · REGISTRE" titre="Registre inaltérable">
+        Toutes les opérations, horodatées avec leur auteur. Chaque ligne est scellée avec l’empreinte de la précédente : une modification est immédiatement détectée.
+      </EnTete>
+      <Alerte onClose={() => setErr('')}>{err}</Alerte>
+      {verif && <Alerte type={verif.integrite ? 'ok' : 'error'} onClose={() => setVerif(null)}>{verif.message}</Alerte>}
 
-      <div className="search-box" style={{ marginBottom: 16 }}>
-        <input
-          type="text"
-          className="input"
-          placeholder="🔍 Filtrer par membre ou référence"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        />
-        <button className="btn btn-ghost btn-sm">Rechercher</button>
-        <button className="btn btn-primary btn-sm" onClick={verifierIntegrite}>Vérifier l'intégrité</button>
+      <div className="actions" style={{ marginTop: 0, marginBottom: 12 }}>
+        <button type="button" className="btn btn-primary" disabled={occupe} onClick={verifier}>{occupe ? 'Vérification…' : 'Vérifier l’intégrité'}</button>
+        <button type="button" className="btn btn-gold" onClick={() => telecharger('/registre/export', 'registre-audit.pdf').catch((e) => setErr(erreur(e)))}>Exporter en PDF</button>
+        <form style={{ display: 'flex', gap: 6, flex: 1, minWidth: 220 }} onSubmit={(e) => { e.preventDefault(); charger(recherche); }}>
+          <div className="field" style={{ flex: 1 }}><input placeholder="Rechercher (nom, référence…)" value={recherche} onChange={(e) => setRecherche(e.target.value)} aria-label="Rechercher" /></div>
+          <button className="btn">OK</button>
+        </form>
       </div>
 
-      {verification && (
-        <div style={{ background: 'var(--indigo-tint)', padding: 12, borderRadius: 8, marginBottom: 16 }}>
-          <p>{verification.message}</p>
-        </div>
-      )}
-
-      <table className="registre">
-        <thead>
-          <tr><th>Horodatage (Dakar)</th><th>Membre</th><th>Action</th><th>Auteur</th><th>Statut</th><th>Réf.</th></tr>
-        </thead>
-        <tbody>
-          {logs.length === 0 ? (
-            <tr><td colSpan="6" style={{ textAlign: 'center' }}>Aucune entrée pour le moment.</td></tr>
-          ) : (
-            logs.map(log => (
-              <tr key={log.id} className={log.action === 'en_attente' ? 'row-flag' : ''}>
-                <td className="mono">{new Date(log.created_at).toLocaleString('fr-FR')}</td>
-                <td>{log.description.split(' ')[2] || '-'}</td>
-                <td>{log.action}</td>
-                <td>{log.auteur}</td>
-                <td><span className="status-pill status-ok">✅ Confirmé</span></td>
-                <td className="hash">OP-{log.id.toString().padStart(3, '0')}</td>
-              </tr>
-            ))
-          )}
-        </tbody>
-      </table>
-
-      <div style={{ marginTop: 16, padding: 12, background: 'var(--indigo-tint)', borderRadius: 8, border: '1px solid var(--indigo)' }}>
-        <div className="mono" style={{ fontSize: 12, wordBreak: 'break-all' }}>
-          🔐 Empreinte SHA-256 : <strong>a3f5c8d1e9b2f4a7...</strong>
-        </div>
-        <button className="btn btn-ghost btn-sm" style={{ marginTop: 8 }}>🔍 Vérifier l'intégrité</button>
-        <span style={{ fontSize: 11, color: 'var(--ink-soft)', marginLeft: 10 }}>(Aucune modification détectée)</span>
-      </div>
-    </div>
+      <section className="card">
+        {lignes.length === 0 ? <div className="empty">Aucune écriture.</div> : (
+          <div className="table-wrap">
+            <table className="t">
+              <thead><tr><th>N°</th><th>Date et heure</th><th>Auteur</th><th>Opération</th><th>Sceau</th></tr></thead>
+              <tbody>
+                {lignes.map((l) => (
+                  <tr key={l.id} style={alteres.has(l.id) ? { background: 'var(--brick-tint)' } : undefined}>
+                    <td>{l.id}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{new Date(l.horodatage).toLocaleString('fr-FR')}</td>
+                    <td>{l.auteur}</td>
+                    <td><strong style={{ fontWeight: 500 }}>{l.action.replaceAll('_', ' ')}</strong><div style={{ fontSize: 12.5, color: 'var(--ink-soft)' }}>{l.description}</div></td>
+                    <td className="mono" style={{ fontSize: 11 }} title={l.signature_sha256}>{l.signature_sha256.slice(0, 12)}…{alteres.has(l.id) && <div style={{ color: 'var(--brick)' }}>ALTÉRÉ</div>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
   );
 }
-
-export default Registre;

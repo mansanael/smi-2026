@@ -2,16 +2,21 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Document extends Model
 {
-    use HasFactory;
+    protected $fillable = ['membre_id', 'type', 'nom_original', 'mime', 'chemin_fichier', 'empreinte_sha256', 'chiffre'];
 
-    protected $fillable = ['membre_id', 'type', 'chemin_fichier', 'chiffre'];
+    protected $hidden = ['chemin_fichier'];
 
-    public function membre()
+    protected function casts(): array
+    {
+        return ['chiffre' => 'boolean'];
+    }
+
+    public function membre(): BelongsTo
     {
         return $this->belongsTo(Membre::class);
     }

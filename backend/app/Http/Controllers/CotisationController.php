@@ -4,92 +4,164 @@ namespace App\Http\Controllers;
 
 use App\Models\Cotisation;
 use App\Models\Membre;
-use App\Models\Pot;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use App\Services\AuditService;
+use App\Services\Messagerie\FournisseurNonConfigure;
+use App\Services\Messages;
+use App\Services\Paiement\ErreurPaiement;
+use App\Services\PaiementService;
+use App\Services\PdfService;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
+use Throwable;
 
+/**
+ * F4 — Encaissement : liens / QR Mobile Money réels et saisie des espèces.
+ */
 class CotisationController extends Controller
 {
-    public function genererLien(Request $request)
+    public function __construct(private readonly PaiementService $paiements)
+    {
+    }
+
+    public function index(Request $request)
     {
         $request->validate([
-            'membre_id' => 'required|exists:membres,id',
-            'mode_paiement' => 'required|in:wave,orange_money,free_money',
-            'montant' => 'required|numeric|min:1',
+            'pot_id' => ['nullable', 'integer'],
+            'membre_id' => ['nullable', 'integer'],
+            'statut' => ['nullable', Rule::in(['en_attente', 'confirme', 'echoue', 'annule'])],
         ]);
 
-        $membre = Membre::find($request->membre_id);
-        if ($membre->pot->tresorier_id !== Auth::id()) return response()->json(['message' => 'Non autorisé'], 403);
-
-        $reference = 'PAY-' . strtoupper(uniqid());
-        $lienPaiement = 'https://paydunya.com/payer/' . $reference;
-
-        $cotisation = Cotisation::create([
-            'membre_id' => $request->membre_id,
-            'pot_id' => $membre->pot_id,
-            'montant' => $request->montant,
-            'mode_paiement' => $request->mode_paiement,
-            'statut' => 'en_attente',
-            'reference_externe' => $reference,
-            'auteur' => 'systeme',
-        ]);
-
-        AuditService::log('generation_paiement', "Génération d'un lien de paiement pour le membre {$membre->id}", 'cotisations', $cotisation->id);
-
-        $qrCode = 'https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=' . urlencode($lienPaiement);
+        $cotisations = Cotisation::with(['membre:id,nom,telephone', 'pot:id,nom'])
+            ->whereHas('pot', fn ($q) => $q->where('tresorier_id', $request->user()->id))
+            ->when($request->filled('pot_id'), fn ($q) => $q->where('pot_id', $request->integer('pot_id')))
+            ->when($request->filled('membre_id'), fn ($q) => $q->where('membre_id', $request->integer('membre_id')))
+            ->when($request->filled('statut'), fn ($q) => $q->where('statut', $request->input('statut')))
+            ->latest('id')->limit(500)->get();
 
         return response()->json([
-            'lien_paiement' => $lienPaiement,
-            'qr_code' => $qrCode,
-            'reference' => $reference,
-            'statut' => 'en_attente',
-            'cotisation' => $cotisation,
+            'total_confirme' => (int) $cotisations->where('statut', 'confirme')->sum('montant'),
+            'nombre' => $cotisations->count(),
+            'fournisseur' => config('tontine.paiement_fournisseur'),
+            'cotisations' => $cotisations,
         ]);
     }
 
-    public function confirmerPaiement(Request $request)
+    public function creerLien(Request $request)
     {
-        $request->validate(['cotisation_id' => 'required|exists:cotisations,id']);
-        $cotisation = Cotisation::find($request->cotisation_id);
-        if ($cotisation->membre->pot->tresorier_id !== Auth::id()) return response()->json(['message' => 'Non autorisé'], 403);
-
-        $cotisation->update(['statut' => 'confirme', 'date_paiement' => now(), 'auteur' => 'systeme']);
-        AuditService::log('confirmation_paiement', "Confirmation du paiement {$cotisation->id}", 'cotisations', $cotisation->id);
-
-        return response()->json(['message' => 'Paiement confirmé', 'cotisation' => $cotisation]);
-    }
-
-    public function saisieManuelle(Request $request)
-    {
-        $request->validate([
-            'membre_id' => 'required|exists:membres,id',
-            'montant' => 'required|numeric|min:1',
+        $data = $request->validate([
+            'membre_id' => ['required', 'integer', 'exists:membres,id'],
+            'mode_paiement' => ['required', Rule::in(Cotisation::MODES_MOBILE)],
+            'montant' => ['required', 'integer', 'min:100'],
+            'envoyer' => ['sometimes', 'boolean'],
         ]);
 
-        $membre = Membre::find($request->membre_id);
-        if ($membre->pot->tresorier_id !== Auth::id()) return response()->json(['message' => 'Non autorisé'], 403);
+        $membre = $this->autoriserMembre(Membre::with('pot')->findOrFail($data['membre_id']));
 
-        $cotisation = Cotisation::create([
-            'membre_id' => $request->membre_id,
-            'pot_id' => $membre->pot_id,
-            'montant' => $request->montant,
-            'mode_paiement' => 'especes',
-            'statut' => 'confirme',
-            'date_paiement' => now(),
-            'auteur' => 'tresorier',
-        ]);
+        try {
+            $c = $this->paiements->creerLien($membre, $data['montant'], $data['mode_paiement'], $request->boolean('envoyer'));
+        } catch (FournisseurNonConfigure $e) {
+            Log::critical($e->getMessage());
 
-        AuditService::log('saisie_manuelle_paiement', "Saisie manuelle d'un paiement en espèces pour {$membre->id}", 'cotisations', $cotisation->id);
-        return response()->json(['message' => 'Paiement en espèces enregistré', 'cotisation' => $cotisation]);
+            return response()->json(['message' => "Le paiement Mobile Money n'est pas configuré sur le serveur (clés de l'agrégateur manquantes)."], 503);
+        } catch (ErreurPaiement $e) {
+            return response()->json(['message' => $e->getMessage()], 502);
+        } catch (Throwable $e) {
+            Log::error('Création lien paiement', ['erreur' => $e->getMessage()]);
+
+            return response()->json(['message' => "L'agrégateur de paiement ne répond pas. Réessayez dans un instant."], 502);
+        }
+
+        return response()->json($c->load('membre:id,nom,telephone', 'pot:id,nom'), 201);
     }
 
-    public function historique($pot_id)
+    public function envoyerLien(Cotisation $cotisation)
     {
-        $pot = Pot::find($pot_id);
-        if (!$pot || $pot->tresorier_id !== Auth::id()) return response()->json(['message' => 'Non autorisé'], 403);
+        $this->autoriserCotisation($cotisation);
+        abort_unless($cotisation->statut === 'en_attente' && $cotisation->lien_paiement, 422, 'Ce paiement n’est plus en attente.');
 
-        $cotisations = Cotisation::where('pot_id', $pot_id)->with('membre')->orderBy('created_at', 'desc')->get();
-        return response()->json($cotisations);
+        $tentatives = $this->paiements->envoyerLien($cotisation);
+        AuditService::log('envoi_lien_paiement', "Lien {$cotisation->reference} envoyé à « {$cotisation->membre->nom} »", 'cotisations', $cotisation->id);
+
+        return response()->json(['message' => $this->resumeEnvoi($tentatives), 'envois' => $tentatives]);
+    }
+
+    public function especes(Request $request)
+    {
+        $data = $request->validate([
+            'membre_id' => ['required', 'integer', 'exists:membres,id'],
+            'montant' => ['required', 'integer', 'min:100'],
+            'date_paiement' => ['nullable', 'date', 'before_or_equal:now'],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $membre = $this->autoriserMembre(Membre::with('pot')->findOrFail($data['membre_id']));
+        $date = isset($data['date_paiement']) ? Carbon::parse($data['date_paiement'])->setTimeFrom(now()) : null;
+
+        $c = $this->paiements->enregistrerEspeces($membre, $data['montant'], $date, $data['note'] ?? null);
+
+        return response()->json($c->load('membre:id,nom,telephone', 'pot:id,nom'), 201);
+    }
+
+    /** Interroge l'agrégateur pour connaître l'état réel d'un paiement en attente. */
+    public function synchroniser(Cotisation $cotisation)
+    {
+        $this->autoriserCotisation($cotisation);
+
+        try {
+            $c = $this->paiements->synchroniser($cotisation);
+        } catch (Throwable $e) {
+            return response()->json(['message' => "Impossible d'interroger l'agrégateur : " . $e->getMessage()], 502);
+        }
+
+        $messages = [
+            'confirme' => 'Paiement confirmé par l’opérateur. Reçu envoyé au membre.',
+            'en_attente' => 'Le membre n’a pas encore payé.',
+            'annule' => 'Le paiement a été annulé.',
+            'echoue' => 'Le paiement a échoué.',
+        ];
+
+        return response()->json(['message' => $messages[$c->statut] ?? $c->statut, 'cotisation' => $c->load('membre:id,nom', 'pot:id,nom')]);
+    }
+
+    public function annuler(Cotisation $cotisation)
+    {
+        $this->autoriserCotisation($cotisation);
+        abort_unless($cotisation->statut === 'en_attente', 422, 'Seul un paiement en attente peut être annulé.');
+
+        $cotisation->forceFill(['statut' => 'annule'])->save();
+        AuditService::log('annulation_lien', "Lien {$cotisation->reference} annulé par la trésorière", 'cotisations', $cotisation->id);
+
+        return response()->json($cotisation);
+    }
+
+    public function recu(Cotisation $cotisation)
+    {
+        $this->autoriserCotisation($cotisation);
+        abort_unless($cotisation->statut === 'confirme', 422, 'Le reçu n’existe que pour un paiement confirmé.');
+
+        return $this->pdf(PdfService::contenuRecu($cotisation), "recu-{$cotisation->reference}.pdf");
+    }
+
+    public function renvoyerRecu(Cotisation $cotisation)
+    {
+        $this->autoriserCotisation($cotisation)->load('membre.pot', 'pot');
+        abort_unless($cotisation->statut === 'confirme', 422, 'Le reçu n’existe que pour un paiement confirmé.');
+
+        PdfService::contenuRecu($cotisation);
+        $tentatives = $this->paiements->envoyerRecu($cotisation);
+
+        return response()->json(['message' => $this->resumeEnvoi($tentatives), 'envois' => $tentatives]);
+    }
+
+    private function resumeEnvoi(array $tentatives): string
+    {
+        $ok = collect($tentatives)->firstWhere('statut', 'envoye');
+        if ($ok) {
+            return 'Envoyé par ' . ($ok->canal === 'whatsapp' ? 'WhatsApp' : strtoupper($ok->canal)) . '.';
+        }
+
+        return 'Échec de l’envoi : ' . (collect($tentatives)->last()?->erreur ?? 'aucun canal disponible');
     }
 }
