@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import api, { erreur, telecharger } from '../api';
+import BoutonWhatsApp from '../components/BoutonWhatsApp';
 import { Alerte, EnTete, Modal, SansTontine } from '../components/Ui';
 import { date, dateHeure, fcfa, libelleMode, MODES } from '../format';
 import { usePot } from '../PotContext';
@@ -69,8 +70,10 @@ export default function Tours() {
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                     {t.statut !== 'verse' && <button type="button" className="btn btn-sm btn-primary" onClick={() => setVersement(t)}>Remettre le pot</button>}
-                    {t.statut !== 'verse' && <button type="button" className="btn btn-sm" onClick={() => annoncer(t)}>Prévenir</button>}
+                    {t.statut !== 'verse' && <BoutonWhatsApp endpoint={`/whatsapp/tours/${t.id}`} params={{ type: 'annonce' }} nom={t.membre?.nom} onOk={setOk} onErreur={setErr}>Prévenir (WhatsApp)</BoutonWhatsApp>}
+                    {t.statut !== 'verse' && <button type="button" className="btn btn-sm" onClick={() => annoncer(t)}>Prévenir (SMS)</button>}
                     {t.statut === 'verse' && <button type="button" className="btn btn-sm" onClick={() => telecharger(`/tours/${t.id}/preuve`, `remise-pot-${t.numero}.pdf`).catch((e) => setErr(erreur(e)))}>Attestation</button>}
+                    {t.statut === 'verse' && <BoutonWhatsApp endpoint={`/whatsapp/tours/${t.id}`} params={{ type: 'versement' }} nom={t.membre?.nom} onOk={setOk} onErreur={setErr}>Attestation par WhatsApp</BoutonWhatsApp>}
                   </div>
                 </div>
               );

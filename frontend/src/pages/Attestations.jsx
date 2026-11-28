@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import api, { erreur, telecharger } from '../api';
+import BoutonWhatsApp from '../components/BoutonWhatsApp';
 import { Alerte, EnTete, Pill, SansTontine } from '../components/Ui';
 import { fcfa, STATUT_PAIEMENT, STATUT_TOUR } from '../format';
 import { usePot } from '../PotContext';
@@ -52,7 +53,10 @@ export default function Attestations() {
               <div className="meta">Payé {fcfa(m.montant_paye)} · reste {fcfa(m.reste_a_payer)}</div>
               <div style={{ display: 'flex', gap: 6, marginTop: 4 }}><Pill map={STATUT_PAIEMENT} valeur={m.statut_paiement} /><Pill map={STATUT_TOUR} valeur={m.statut_tour} /></div>
             </div>
-            <button type="button" className="btn btn-sm btn-gold" onClick={() => generer(m)}>PDF</button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <button type="button" className="btn btn-sm btn-gold" onClick={() => generer(m)}>PDF</button>
+              <BoutonWhatsApp endpoint={`/whatsapp/membres/${m.id}`} params={{ type: 'participation' }} nom={m.nom} onOk={setOk} onErreur={setErr} />
+            </div>
           </div>
         ))}
       </div>

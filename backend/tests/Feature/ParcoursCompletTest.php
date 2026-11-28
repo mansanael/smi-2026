@@ -196,6 +196,16 @@ class ParcoursCompletTest extends TestCase
         $this->assertSame('+221761112233', $p['telephone']);
         $this->assertStringContainsString('Le reçu PDF est joint', $p['texte']);
 
+        // Messages WhatsApp manuels (rappel, attestation, tour)
+        $r = $this->getJson("/api/whatsapp/membres/{$m2['id']}?type=rappel", $h)->assertOk()->json();
+        $this->assertSame('+221781112233', $r['telephone']);
+        $this->assertNull($r['pdf']);
+        $a = $this->getJson("/api/whatsapp/membres/{$m1['id']}?type=participation", $h)->assertOk()->json();
+        $this->assertSame("/membres/{$m1['id']}/attestation", $a['pdf']);
+        $this->getJson("/api/whatsapp/tours/{$tours[1]['id']}?type=annonce", $h)->assertOk()->assertJsonPath('telephone', '+221781112233');
+        $this->getJson("/api/whatsapp/tours/{$tours[0]['id']}?type=versement", $h)->assertOk()->assertJsonPath('pdf', "/tours/{$tours[0]['id']}/preuve");
+        $this->getJson("/api/whatsapp/tours/{$tours[1]['id']}?type=versement", $h)->assertStatus(422);
+
         // F8 — attestation
         $this->get("/api/membres/{$m1['id']}/attestation", $h)->assertOk()->assertHeader('Content-Type', 'application/pdf');
 

@@ -10,6 +10,7 @@ use App\Http\Controllers\PotController;
 use App\Http\Controllers\RegistreController;
 use App\Http\Controllers\TourController;
 use App\Http\Controllers\WebhookController;
+use App\Http\Controllers\WhatsappManuelController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -63,6 +64,10 @@ Route::middleware(['auth:sanctum', 'throttle:120,1'])->group(function () {
     Route::post('/tours/{tour}/annoncer', [TourController::class, 'annoncer']);
     Route::post('/tours/{tour}/verser', [TourController::class, 'verser']);
     Route::get('/tours/{tour}/preuve', [TourController::class, 'preuve']);
+
+    // Messages à envoyer par le WhatsApp personnel de la trésorière
+    Route::get('/whatsapp/membres/{membre}', [WhatsappManuelController::class, 'membre']);
+    Route::get('/whatsapp/tours/{tour}', [WhatsappManuelController::class, 'tour']);
 
     // F6 — Notifications
     Route::get('/notifications', [NotificationController::class, 'index']);

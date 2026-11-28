@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api, { erreur, imageProtegee, telecharger } from '../api';
+import BoutonWhatsApp from '../components/BoutonWhatsApp';
 import { Alerte, EnTete, Modal, Pill, SansTontine } from '../components/Ui';
 import { dateHeure, fcfa, initiales, libelleMode, STATUT_COTISATION, STATUT_PAIEMENT, STATUT_TOUR, tel } from '../format';
 import { usePot } from '../PotContext';
@@ -99,7 +100,8 @@ export default function Membres() {
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <button type="button" className="btn btn-sm btn-gold" onClick={() => navigate(`/paiements?membre=${m.id}`)}>Encaisser</button>
-                {m.reste_a_payer > 0 && <button type="button" className="btn btn-sm" onClick={() => rappel(m)}>Rappel</button>}
+                {m.reste_a_payer > 0 && <BoutonWhatsApp endpoint={`/whatsapp/membres/${m.id}`} params={{ type: 'rappel' }} nom={m.nom} onOk={setOk} onErreur={setErr}>Rappel WhatsApp</BoutonWhatsApp>}
+                {m.reste_a_payer > 0 && <button type="button" className="btn btn-sm" onClick={() => rappel(m)}>Rappel SMS</button>}
               </div>
             </div>
           ))}
@@ -274,6 +276,8 @@ function DetailMembre({ membreId, total, onClose, onChange }) {
 
       <div className="actions">
         <button type="button" className="btn btn-sm" disabled={occupe} onClick={() => telecharger(`/membres/${m.id}/attestation`, `attestation-${m.id}.pdf`).catch((e) => setErr(erreur(e)))}>Attestation PDF</button>
+        <BoutonWhatsApp endpoint={`/whatsapp/membres/${m.id}`} params={{ type: 'participation' }} nom={m.nom} onOk={setOk} onErreur={setErr}>Attestation par WhatsApp</BoutonWhatsApp>
+        {m.reste_a_payer > 0 && <BoutonWhatsApp endpoint={`/whatsapp/membres/${m.id}`} params={{ type: 'rappel' }} nom={m.nom} onOk={setOk} onErreur={setErr}>Rappel WhatsApp</BoutonWhatsApp>}
         <label className="btn btn-sm">Nouvelle photo<input type="file" accept="image/*" capture="user" hidden onChange={(e) => nouvellePhoto(e.target.files[0])} /></label>
         {m.statut_tour !== 'a_recu' && <button type="button" className="btn btn-sm btn-danger" disabled={occupe} onClick={retirer}>Retirer de la tontine</button>}
       </div>

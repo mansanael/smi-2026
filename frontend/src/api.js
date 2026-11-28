@@ -61,16 +61,23 @@ export async function telecharger(url, nomFichier, { ouvrir = false } = {}) {
 }
 
 /**
- * Partage d'un reçu par le WhatsApp de la trésorière (gratuit).
- * Avec le partage natif du téléphone / de Windows, le PDF est joint ;
- * sinon WhatsApp s'ouvre avec le texte et le PDF est téléchargé pour être joint à la main.
- * Renvoie 'partage' | 'whatsapp' | 'annule'.
+ * Envoi par le WhatsApp personnel de la trésorière (gratuit).
+ * Le serveur prépare le texte (et le PDF à joindre s'il y en a un).
+ * Avec un PDF : partage natif (téléphone / Windows) avec le fichier joint si possible,
+ * sinon le PDF est téléchargé et WhatsApp s'ouvre sur la conversation du membre.
+ * Renvoie 'partage' | 'whatsapp' | 'whatsapp_pdf' | 'annule'.
  */
-export async function partagerRecu(cotisationId) {
-  const [{ data }, pdf] = await Promise.all([
-    api.get(`/cotisations/${cotisationId}/partage`),
-    api.get(`/cotisations/${cotisationId}/recu`, { responseType: 'blob' }),
-  ]);
+export async function partagerWhatsApp(endpoint, params = {}) {
+  const { data } = await api.get(endpoint, { params });
+  const ouvrirWhatsApp = () =>
+    window.open(`https://wa.me/${String(data.telephone).replace('+', '')}?text=${encodeURIComponent(data.texte)}`, '_blank', 'noopener');
+
+  if (!data.pdf) {
+    ouvrirWhatsApp();
+    return 'whatsapp';
+  }
+
+  const pdf = await api.get(data.pdf, { responseType: 'blob' });
   const fichier = new File([pdf.data], data.fichier, { type: 'application/pdf' });
 
   if (navigator.canShare?.({ files: [fichier] })) {
@@ -79,7 +86,6 @@ export async function partagerRecu(cotisationId) {
       return 'partage';
     } catch (e) {
       if (e?.name === 'AbortError') return 'annule';
-      /* sinon : solution de secours ci-dessous */
     }
   }
 
@@ -91,9 +97,11 @@ export async function partagerRecu(cotisationId) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(lien), 60000);
-  window.open(`https://wa.me/${String(data.telephone).replace('+', '')}?text=${encodeURIComponent(data.texte)}`, '_blank', 'noopener');
-  return 'whatsapp';
+  ouvrirWhatsApp();
+  return 'whatsapp_pdf';
 }
+
+export const partagerRecu = (cotisationId) => partagerWhatsApp(`/cotisations/${cotisationId}/partage`);
 
 /** Image protégée (photo de membre) → URL locale */
 export async function imageProtegee(url) {

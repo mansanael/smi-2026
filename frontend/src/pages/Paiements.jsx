@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import QRCode from 'qrcode';
-import api, { erreur, partagerRecu, telecharger } from '../api';
+import api, { erreur, telecharger } from '../api';
+import BoutonWhatsApp from '../components/BoutonWhatsApp';
 import { Alerte, EnTete, Pill, SansTontine } from '../components/Ui';
 import { dateHeure, fcfa, libelleMode, MODES, STATUT_COTISATION, tel } from '../format';
 import { usePot } from '../PotContext';
@@ -180,18 +181,6 @@ export default function Paiements() {
     }
   };
 
-  const partager = async (c) => {
-    setErr('');
-    setOk('');
-    try {
-      const r = await partagerRecu(c.id);
-      if (r === 'whatsapp') setOk(`WhatsApp s’est ouvert avec le message pour ${c.membre?.nom}. Le reçu PDF vient d’être téléchargé : joignez-le au message (trombone 📎), puis appuyez sur Envoyer.`);
-      if (r === 'partage') setOk(`Reçu partagé. Vérifiez dans WhatsApp qu’il est bien parti à ${c.membre?.nom}.`);
-    } catch (e) {
-      setErr(erreur(e));
-    }
-  };
-
   const visibles = historique.filter((c) => !filtre || c.statut === filtre);
 
   return (
@@ -252,7 +241,7 @@ export default function Paiements() {
         </div>
         {dernierRecu && !lien && (
           <div className="actions">
-            <button type="button" className="btn btn-green" onClick={() => partager(dernierRecu)}>Envoyer le reçu de {dernierRecu.membre?.nom} par mon WhatsApp</button>
+            <BoutonWhatsApp endpoint={`/cotisations/${dernierRecu.id}/partage`} nom={dernierRecu.membre?.nom} onOk={setOk} onErreur={setErr} className="btn btn-green">Envoyer le reçu de {dernierRecu.membre?.nom} par mon WhatsApp</BoutonWhatsApp>
             <button type="button" className="btn" onClick={() => telecharger(`/cotisations/${dernierRecu.id}/recu`, `recu-${dernierRecu.reference}.pdf`).catch((e) => setErr(erreur(e)))}>Télécharger le reçu</button>
           </div>
         )}
@@ -290,7 +279,7 @@ export default function Paiements() {
                         {c.statut === 'confirme' && (
                           <>
                             <button type="button" className="btn btn-sm" onClick={() => telecharger(`/cotisations/${c.id}/recu`, `recu-${c.reference}.pdf`).catch((e) => setErr(erreur(e)))}>Reçu</button>
-                            <button type="button" className="btn btn-sm btn-green" onClick={() => partager(c)}>Mon WhatsApp</button>
+                            <BoutonWhatsApp endpoint={`/cotisations/${c.id}/partage`} nom={c.membre?.nom} onOk={setOk} onErreur={setErr} />
                             <button type="button" className="btn btn-sm" onClick={() => action(async () => { const { data } = await api.post(`/cotisations/${c.id}/renvoyer-recu`); setOk(`Reçu ${c.reference} : ${data.message}`); })}>Renvoyer</button>
                           </>
                         )}

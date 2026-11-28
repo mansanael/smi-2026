@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import api, { erreur } from '../api';
+import BoutonWhatsApp from '../components/BoutonWhatsApp';
 import { Alerte, EnTete, SansTontine } from '../components/Ui';
 import { dateHeure, fcfa, tel } from '../format';
 import { usePot } from '../PotContext';
@@ -62,7 +63,7 @@ export default function Notifications() {
 
       <section className="card">
         <h2>Membres qui doivent de l’argent</h2>
-        <p className="sub">« Urgent » envoie WhatsApp et SMS. L’appel vocal doit être activé dans Confidentialité.</p>
+        <p className="sub">« Mon WhatsApp » ouvre votre propre WhatsApp avec le rappel déjà écrit (gratuit ; le ton devient urgent si le membre est en retard). « Rappel SMS », « Urgent » et « Appel » partent automatiquement par les services configurés.</p>
         {enRetard.length === 0 ? <div className="empty">Tout le monde est à jour.</div> : (
           <div className="liste">
             {enRetard.map((m) => (
@@ -72,7 +73,8 @@ export default function Notifications() {
                   <div className="meta">{tel(m.telephone)} · doit {fcfa(m.reste_a_payer)}{m.jours_retard > 0 ? ` · ${m.jours_retard} j de retard` : ''}{m.statut_tour === 'a_recu' ? ' · a déjà reçu son tour' : ''}</div>
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                  <button type="button" className="btn btn-sm" disabled={!!envoi} onClick={() => envoyer(m, 'rappel')}>Rappel</button>
+                  <BoutonWhatsApp endpoint={`/whatsapp/membres/${m.id}`} params={{ type: 'rappel' }} nom={m.nom} onOk={setOk} onErreur={setErr} />
+                  <button type="button" className="btn btn-sm" disabled={!!envoi} onClick={() => envoyer(m, 'rappel')}>Rappel SMS</button>
                   <button type="button" className="btn btn-sm btn-danger" disabled={!!envoi} onClick={() => envoyer(m, 'urgent')}>Urgent</button>
                   <button type="button" className="btn btn-sm" disabled={!!envoi} onClick={() => window.confirm(`Appeler ${m.nom} (message vocal automatique) ?`) && envoyer(m, 'appel')}>Appel</button>
                 </div>

@@ -168,6 +168,7 @@ class CotisationController extends Controller
         return response()->json([
             'texte' => $texte,
             'telephone' => $c->membre->telephone,
+            'pdf' => "/cotisations/{$c->id}/recu",
             'fichier' => "recu-{$c->reference}.pdf",
         ]);
     }
