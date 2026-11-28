@@ -60,6 +60,41 @@ export async function telecharger(url, nomFichier, { ouvrir = false } = {}) {
   setTimeout(() => URL.revokeObjectURL(lien), 60000);
 }
 
+/**
+ * Partage d'un reçu par le WhatsApp de la trésorière (gratuit).
+ * Avec le partage natif du téléphone / de Windows, le PDF est joint ;
+ * sinon WhatsApp s'ouvre avec le texte et le PDF est téléchargé pour être joint à la main.
+ * Renvoie 'partage' | 'whatsapp' | 'annule'.
+ */
+export async function partagerRecu(cotisationId) {
+  const [{ data }, pdf] = await Promise.all([
+    api.get(`/cotisations/${cotisationId}/partage`),
+    api.get(`/cotisations/${cotisationId}/recu`, { responseType: 'blob' }),
+  ]);
+  const fichier = new File([pdf.data], data.fichier, { type: 'application/pdf' });
+
+  if (navigator.canShare?.({ files: [fichier] })) {
+    try {
+      await navigator.share({ files: [fichier], text: data.texte, title: data.fichier });
+      return 'partage';
+    } catch (e) {
+      if (e?.name === 'AbortError') return 'annule';
+      /* sinon : solution de secours ci-dessous */
+    }
+  }
+
+  const lien = URL.createObjectURL(pdf.data);
+  const a = document.createElement('a');
+  a.href = lien;
+  a.download = data.fichier;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(lien), 60000);
+  window.open(`https://wa.me/${String(data.telephone).replace('+', '')}?text=${encodeURIComponent(data.texte)}`, '_blank', 'noopener');
+  return 'whatsapp';
+}
+
 /** Image protégée (photo de membre) → URL locale */
 export async function imageProtegee(url) {
   const r = await api.get(url, { responseType: 'blob' });

@@ -57,6 +57,7 @@ Route::middleware(['auth:sanctum', 'throttle:120,1'])->group(function () {
     Route::post('/cotisations/{cotisation}/annuler', [CotisationController::class, 'annuler']);
     Route::get('/cotisations/{cotisation}/recu', [CotisationController::class, 'recu']);
     Route::post('/cotisations/{cotisation}/renvoyer-recu', [CotisationController::class, 'renvoyerRecu']);
+    Route::get('/cotisations/{cotisation}/partage', [CotisationController::class, 'partage']);
 
     // Tours de bénéfice
     Route::post('/tours/{tour}/annoncer', [TourController::class, 'annoncer']);

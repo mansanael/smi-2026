@@ -144,6 +144,34 @@ class CotisationController extends Controller
         return $this->pdf(PdfService::contenuRecu($cotisation), "recu-{$cotisation->reference}.pdf");
     }
 
+    /**
+     * Texte du reçu pour un partage manuel par le WhatsApp de la trésorière
+     * (gratuit, sans fournisseur). Le lien PDF n'est inclus que si le serveur
+     * est en ligne (APP_URL en https) : sinon le PDF est joint au message.
+     */
+    public function partage(Cotisation $cotisation)
+    {
+        $this->autoriserCotisation($cotisation)->load('membre.pot', 'pot');
+        abort_unless($cotisation->statut === 'confirme', 422, 'Le reçu n’existe que pour un paiement confirmé.');
+
+        $enLigne = str_starts_with((string) config('app.url'), 'https://');
+        $c = $cotisation;
+        $date = $c->date_paiement?->format('d/m/Y H:i');
+        $texte = "Reçu {$c->reference} : {$c->membre->nom} a payé " . Messages::fcfa($c->montant)
+            . " ({$c->libelleMode()}) le {$date} pour la tontine « {$c->pot->nom} »."
+            . ($enLigne
+                ? ' Reçu PDF : ' . $this->paiements->lienRecu($c) . ' — Vérification : ' . route('verifier', ['reference' => $c->reference])
+                : ' Le reçu PDF est joint à ce message.');
+
+        AuditService::log('partage_recu_manuel', "Ouverture du partage du reçu {$c->reference} via le WhatsApp de la trésorière pour « {$c->membre->nom} »", 'cotisations', $c->id);
+
+        return response()->json([
+            'texte' => $texte,
+            'telephone' => $c->membre->telephone,
+            'fichier' => "recu-{$c->reference}.pdf",
+        ]);
+    }
+
     public function renvoyerRecu(Cotisation $cotisation)
     {
         $this->autoriserCotisation($cotisation)->load('membre.pot', 'pot');

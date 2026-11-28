@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import QRCode from 'qrcode';
-import api, { erreur, telecharger } from '../api';
+import api, { erreur, partagerRecu, telecharger } from '../api';
 import { Alerte, EnTete, Pill, SansTontine } from '../components/Ui';
 import { dateHeure, fcfa, libelleMode, MODES, STATUT_COTISATION, tel } from '../format';
 import { usePot } from '../PotContext';
@@ -103,6 +103,7 @@ export default function Paiements() {
   const [fournisseur, setFournisseur] = useState('');
   const [form, setForm] = useState({ membre_id: params.get('membre') || '', montant: '', mode: 'wave', envoyer: true, date_paiement: '', note: '' });
   const [lien, setLien] = useState(null);
+  const [dernierRecu, setDernierRecu] = useState(null);
   const [filtre, setFiltre] = useState('');
   const [envoi, setEnvoi] = useState(false);
   const [err, setErr] = useState('');
@@ -150,7 +151,8 @@ export default function Paiements() {
         const { data } = await api.post('/cotisations/especes', {
           membre_id: Number(form.membre_id), montant: Number(form.montant), date_paiement: form.date_paiement || null, note: form.note || null,
         });
-        setOk(`Paiement en espèces enregistré (réf. ${data.reference}). Le reçu a été envoyé à ${data.membre.nom}.`);
+        setOk(`Paiement en espèces enregistré (réf. ${data.reference}). Le reçu est envoyé automatiquement par SMS/WhatsApp quand les services sont actifs — vous pouvez aussi l’envoyer tout de suite avec « Mon WhatsApp ».`);
+        setDernierRecu(data);
         setForm((f) => ({ ...f, membre_id: '', montant: '', note: '', date_paiement: '' }));
       } else {
         const { data } = await api.post('/cotisations/lien', {
@@ -173,6 +175,18 @@ export default function Paiements() {
     try {
       await fn();
       await charger();
+    } catch (e) {
+      setErr(erreur(e));
+    }
+  };
+
+  const partager = async (c) => {
+    setErr('');
+    setOk('');
+    try {
+      const r = await partagerRecu(c.id);
+      if (r === 'whatsapp') setOk(`WhatsApp s’est ouvert avec le message pour ${c.membre?.nom}. Le reçu PDF vient d’être téléchargé : joignez-le au message (trombone 📎), puis appuyez sur Envoyer.`);
+      if (r === 'partage') setOk(`Reçu partagé. Vérifiez dans WhatsApp qu’il est bien parti à ${c.membre?.nom}.`);
     } catch (e) {
       setErr(erreur(e));
     }
@@ -236,6 +250,12 @@ export default function Paiements() {
             {envoi ? 'Traitement…' : form.mode === 'especes' ? 'Enregistrer et envoyer le reçu' : 'Créer le lien de paiement'}
           </button>
         </div>
+        {dernierRecu && !lien && (
+          <div className="actions">
+            <button type="button" className="btn btn-green" onClick={() => partager(dernierRecu)}>Envoyer le reçu de {dernierRecu.membre?.nom} par mon WhatsApp</button>
+            <button type="button" className="btn" onClick={() => telecharger(`/cotisations/${dernierRecu.id}/recu`, `recu-${dernierRecu.reference}.pdf`).catch((e) => setErr(erreur(e)))}>Télécharger le reçu</button>
+          </div>
+        )}
         {lien && (
           <PanneauLien
             cotisation={lien}
@@ -270,6 +290,7 @@ export default function Paiements() {
                         {c.statut === 'confirme' && (
                           <>
                             <button type="button" className="btn btn-sm" onClick={() => telecharger(`/cotisations/${c.id}/recu`, `recu-${c.reference}.pdf`).catch((e) => setErr(erreur(e)))}>Reçu</button>
+                            <button type="button" className="btn btn-sm btn-green" onClick={() => partager(c)}>Mon WhatsApp</button>
                             <button type="button" className="btn btn-sm" onClick={() => action(async () => { const { data } = await api.post(`/cotisations/${c.id}/renvoyer-recu`); setOk(`Reçu ${c.reference} : ${data.message}`); })}>Renvoyer</button>
                           </>
                         )}

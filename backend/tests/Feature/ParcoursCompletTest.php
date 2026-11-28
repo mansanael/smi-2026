@@ -191,6 +191,11 @@ class ParcoursCompletTest extends TestCase
         $this->get("/verifier/TOUR-{$tours[0]['id']}")->assertSee('Document authentique');
         $this->get("/api/tours/{$tours[0]['id']}/preuve", $h)->assertOk();
 
+        // Partage manuel par le WhatsApp de la trésorière
+        $p = $this->getJson("/api/cotisations/{$c['id']}/partage", $h)->assertOk()->json();
+        $this->assertSame('+221761112233', $p['telephone']);
+        $this->assertStringContainsString('Le reçu PDF est joint', $p['texte']);
+
         // F8 — attestation
         $this->get("/api/membres/{$m1['id']}/attestation", $h)->assertOk()->assertHeader('Content-Type', 'application/pdf');
 
