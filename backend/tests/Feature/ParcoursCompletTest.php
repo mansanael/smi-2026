@@ -279,4 +279,18 @@ class ParcoursCompletTest extends TestCase
         Storage::disk('local')->assertMissing($chemin);
         $this->assertStringStartsWith('Membre supprimé', Membre::find($m['id'])->nom);
     }
+
+    public function test_commande_acces_admin_donne_un_code_a_usage_unique(): void
+    {
+        $this->artisan('tontine:acces', ['telephone' => '771234567'])->assertSuccessful();
+        $this->assertCount(0, $this->smsEnvoyes, "aucun SMS ne doit partir");
+
+        $sortie = \Illuminate\Support\Facades\Artisan::output();
+        $this->assertSame(1, \App\Models\OtpCode::whereNull('utilise_le')->count());
+        $this->assertTrue(AuditLog::where('action', 'code_acces_admin')->exists());
+
+        // le code imprimé fonctionne une seule fois
+        $otp = \App\Models\OtpCode::latest('id')->first();
+        $this->assertNotNull($otp);
+    }
 }

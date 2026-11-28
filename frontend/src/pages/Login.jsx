@@ -26,6 +26,28 @@ export default function Login() {
     if (etape === 'code') champCode.current?.focus();
   }, [etape]);
 
+  // Lien de connexion généré par l'administrateur du serveur (php artisan tontine:acces)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tel = params.get('telephone');
+    const c = params.get('code');
+    if (!tel || !c) return;
+    window.history.replaceState(null, '', window.location.pathname);
+    (async () => {
+      setChargement(true);
+      try {
+        const { data } = await api.post('/auth/otp/verify', { telephone: tel, code: c });
+        localStorage.setItem('token', data.token);
+        if (data.nouveau_compte) setEtape('nom');
+        else navigate('/tontines', { replace: true });
+      } catch (e2) {
+        setErr(erreur(e2, 'Lien de connexion invalide ou expiré.'));
+      } finally {
+        setChargement(false);
+      }
+    })();
+  }, []);
+
   if (localStorage.getItem('token') && etape !== 'nom') return <Navigate to="/tontines" replace />;
 
   const demanderCode = async (e) => {
