@@ -35,7 +35,7 @@ Application web **en production réelle** (aucun mode test, aucune simulation) c
    SMS_DRIVER=orange
    ORANGE_SMS_CLIENT_ID=...
    ORANGE_SMS_CLIENT_SECRET=...
-   ORANGE_SMS_SENDER_ADDRESS=+2217XXXXXXXX   # la ligne Orange du contrat
+   ORANGE_SMS_SENDER_ADDRESS=+2210000        # valeur fixe imposée par Orange pour le Sénégal
    ORANGE_SMS_SENDER_NAME=TONTINE            # facultatif, si validé par Orange
    ```
 

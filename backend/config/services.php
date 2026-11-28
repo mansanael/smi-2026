@@ -39,8 +39,8 @@ return [
     'orange_sms' => [
         'client_id' => env('ORANGE_SMS_CLIENT_ID'),
         'client_secret' => env('ORANGE_SMS_CLIENT_SECRET'),
-        // Numéro de la ligne Orange associée au contrat, format +221XXXXXXXXX
-        'sender_address' => env('ORANGE_SMS_SENDER_ADDRESS'),
+        // Expéditeur imposé par Orange pour le Sénégal : +2210000
+        'sender_address' => env('ORANGE_SMS_SENDER_ADDRESS', '+2210000'),
         // Nom d'expéditeur validé par Orange (11 caractères max), optionnel
         'sender_name' => env('ORANGE_SMS_SENDER_NAME'),
         'token_url' => 'https://api.orange.com/oauth/v3/token',
