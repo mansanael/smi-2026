@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import api, { erreur } from '../api';
 import { Alerte } from '../components/Ui';
+import { INACTIVITE_MINUTES } from '../components/Layout';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -13,7 +14,13 @@ export default function Login() {
   const [attente, setAttente] = useState(0);
   const [chargement, setChargement] = useState(false);
   const [message, setMessage] = useState('');
-  const [err, setErr] = useState('');
+  const [err, setErr] = useState(() => {
+    if (sessionStorage.getItem('verrou')) {
+      sessionStorage.removeItem('verrou');
+      return `Session verrouillée après ${INACTIVITE_MINUTES} minutes sans activité. Reconnectez-vous avec un nouveau code.`;
+    }
+    return '';
+  });
   const champCode = useRef(null);
 
   useEffect(() => {

@@ -1,6 +1,11 @@
+import { useEffect } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import api from '../api';
 import { usePot } from '../PotContext';
+
+// Verrouillage de la session après une période sans activité (cahier des charges : 15 min)
+export const INACTIVITE_MINUTES = Number(import.meta.env.VITE_INACTIVITE_MINUTES || 15);
+const CLE_ACTIVITE = 'derniereActivite';
 
 const liens = [
   ['/tontines', 'Mes tontines'],
@@ -24,8 +29,36 @@ export default function Layout() {
       /* session déjà expirée */
     }
     localStorage.removeItem('token');
+    localStorage.removeItem(CLE_ACTIVITE);
     navigate('/');
   };
+
+  useEffect(() => {
+    const delai = INACTIVITE_MINUTES * 60 * 1000;
+    const verrouiller = () => {
+      sessionStorage.setItem('verrou', '1');
+      deconnexion();
+    };
+    // Onglet rouvert après une longue absence : verrouillage immédiat
+    const derniere = Number(localStorage.getItem(CLE_ACTIVITE) || 0);
+    if (derniere && Date.now() - derniere > delai) {
+      verrouiller();
+      return undefined;
+    }
+    let minuteur;
+    const activite = () => {
+      localStorage.setItem(CLE_ACTIVITE, String(Date.now()));
+      clearTimeout(minuteur);
+      minuteur = setTimeout(verrouiller, delai);
+    };
+    const evenements = ['mousedown', 'keydown', 'touchstart', 'scroll'];
+    evenements.forEach((e) => window.addEventListener(e, activite, { passive: true }));
+    activite();
+    return () => {
+      clearTimeout(minuteur);
+      evenements.forEach((e) => window.removeEventListener(e, activite));
+    };
+  }, []);
 
   return (
     <>
