@@ -295,6 +295,27 @@ class ParcoursCompletTest extends TestCase
         $this->assertStringStartsWith('Membre supprimé', Membre::find($m['id'])->nom);
     }
 
+    public function test_pieces_detruites_un_an_apres_archivage(): void
+    {
+        $h = ['Authorization' => 'Bearer ' . $this->connecter()];
+        $pot = $this->postJson('/api/pots', ['nom' => 'Tontine D', 'montant' => 1000, 'periode' => 'mensuelle', 'date_debut' => now()->addDay()->toDateString()], $h)->json();
+        $m = $this->post('/api/membres', ['pot_id' => $pot['id'], 'nom' => 'Binta', 'telephone' => '779998866', 'consentement' => '1',
+            'cni_recto' => UploadedFile::fake()->image('r.jpg')], $h + ['Accept' => 'application/json'])->json();
+        $chemin = Membre::find($m['id'])->documents()->first()->chemin_fichier;
+
+        // Archivé depuis 6 mois : rien n'est détruit
+        \App\Models\Pot::find($pot['id'])->forceFill(['archive' => true, 'archive_le' => now()->subMonths(6)])->save();
+        $this->artisan('tontine:purger-pieces')->assertSuccessful();
+        Storage::disk('local')->assertExists($chemin);
+
+        // Archivé depuis plus d'un an : pièces détruites et inscrites au registre
+        \App\Models\Pot::find($pot['id'])->forceFill(['archive_le' => now()->subMonths(13)])->save();
+        $this->artisan('tontine:purger-pieces')->assertSuccessful();
+        Storage::disk('local')->assertMissing($chemin);
+        $this->assertSame(0, Membre::find($m['id'])->documents()->count());
+        $this->assertTrue(AuditLog::where('action', 'purge_conservation')->exists());
+    }
+
     public function test_commande_acces_admin_donne_un_code_a_usage_unique(): void
     {
         $this->artisan('tontine:acces', ['telephone' => '771234567'])->assertSuccessful();

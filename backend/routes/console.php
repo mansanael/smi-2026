@@ -16,5 +16,7 @@ Schedule::command('tontine:rappels')->hourly()->withoutOverlapping();
 // Repli SMS des messages WhatsApp non lus après 24 h
 Schedule::command('tontine:repli-sms')->hourly()->withoutOverlapping();
 
+// Destruction des pièces d'identité un an après l'archivage du pot (CDP)
+Schedule::command('tontine:purger-pieces')->dailyAt('02:00')->withoutOverlapping();
 // Nettoyage des codes OTP expirés
 Schedule::command('model:prune', ['--model' => [\App\Models\OtpCode::class]])->daily();

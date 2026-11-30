@@ -36,4 +36,10 @@ return [
     | Agrégateur Mobile Money : "paydunya" ou "paytech".
     */
     'paiement_fournisseur' => env('PAIEMENT_FOURNISSEUR', 'paydunya'),
+
+    /*
+    | Durée de conservation des pièces d'identité et photos (loi n° 2008-12) :
+    | elles sont détruites automatiquement N mois après l'archivage du pot.
+    */
+    'conservation_pieces_mois' => (int) env('CONSERVATION_PIECES_MOIS', 12),
 ];
