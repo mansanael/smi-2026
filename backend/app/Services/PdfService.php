@@ -2,13 +2,16 @@
 
 namespace App\Services;
 
+use App\Models\Attestation;
 use App\Models\AuditLog;
 use App\Models\Cotisation;
 use App\Models\Membre;
 use App\Models\Tour;
 use App\Models\Tresorier;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 /**
  * Documents opposables (F7, F8) : reçus, attestations de participation,
@@ -70,31 +73,53 @@ class PdfService
         return self::genererRecu($c);
     }
 
-    public static function attestationParticipation(Membre $membre, ?string $periode = null): string
+    /** @return array{0: string, 1: Attestation} */
+    public static function attestationParticipation(Membre $membre, ?string $du = null, ?string $au = null): array
     {
         $membre->loadMissing('pot.tresorier', 'tour');
-        $cotisations = $membre->cotisations()->where('statut', 'confirme')->orderBy('date_paiement')->get();
+        $requete = $membre->cotisations()->where('statut', 'confirme');
+        if ($du) {
+            $requete->where('date_paiement', '>=', Carbon::parse($du)->startOfDay());
+        }
+        if ($au) {
+            $requete->where('date_paiement', '<=', Carbon::parse($au)->endOfDay());
+        }
+        $cotisations = $requete->orderBy('date_paiement')->orderBy('id')->get();
         $situation = $membre->situation();
 
-        $donnees = [
-            'type' => 'attestation',
+        $reference = 'ATT-' . now()->format('Ymd') . '-' . strtoupper(Str::random(6));
+        $date = now()->startOfSecond();
+        $donnees = Attestation::donnees($reference, $membre->id, $membre->pot_id,
+            $du ? Carbon::parse($du)->toDateString() : null, $au ? Carbon::parse($au)->toDateString() : null,
+            $cotisations->pluck('montant', 'reference')->all(), $date->format('Y-m-d H:i:s'));
+        $empreinte = self::empreinte($donnees);
+
+        $attestation = Attestation::create([
+            'reference' => $reference,
             'membre_id' => $membre->id,
             'pot_id' => $membre->pot_id,
-            'total' => $cotisations->sum('montant'),
+            'du' => $donnees['du'],
+            'au' => $donnees['au'],
+            'total' => $donnees['total'],
+            'nombre_versements' => $cotisations->count(),
             'references' => $cotisations->pluck('reference')->all(),
-            'date' => now()->format('Y-m-d H:i:s'),
-        ];
+            'empreinte' => $empreinte,
+            'editee_le' => $date,
+        ]);
 
-        return Pdf::loadView('pdfs.attestation', [
+        $pdf = Pdf::loadView('pdfs.attestation', [
             'membre' => $membre,
             'pot' => $membre->pot,
             'tresoriere' => $membre->pot->tresorier,
             'cotisations' => $cotisations,
             'situation' => $situation,
-            'periode' => $periode,
-            'empreinte' => self::empreinte($donnees),
-            'date' => now(),
+            'attestation' => $attestation,
+            'empreinte' => $empreinte,
+            'url_verification' => route('verifier', ['reference' => $reference]),
+            'date' => $date,
         ])->output();
+
+        return [$pdf, $attestation];
     }
 
     public static function donneesVersement(Tour $tour): array

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Attestation;
 use App\Models\Cotisation;
 use App\Models\Tour;
 use App\Services\PdfService;
@@ -45,7 +46,25 @@ class PublicController extends Controller
     {
         $document = null;
 
-        if (preg_match('/^TOUR-(\d+)$/', $reference, $m)) {
+        if (str_starts_with($reference, 'ATT-')) {
+            $a = Attestation::with('membre', 'pot.tresorier')->where('reference', $reference)->first();
+            if ($a) {
+                $document = [
+                    'type' => 'Attestation de participation',
+                    'reference' => $reference,
+                    'tontine' => $a->pot->nom,
+                    'beneficiaire' => $this->initiales($a->membre->nom),
+                    'montant' => $a->total,
+                    'periode' => $a->du || $a->au
+                        ? trim(($a->du ? 'du ' . $a->du->format('d/m/Y') : '') . ' ' . ($a->au ? 'au ' . $a->au->format('d/m/Y') : ''))
+                        : 'depuis l’inscription',
+                    'date' => $a->editee_le,
+                    'empreinte' => PdfService::empreinte($a->donneesActuelles()),
+                    'empreinte_enregistree' => $a->empreinte,
+                    'tresoriere' => $a->pot->tresorier->nomAffiche(),
+                ];
+            }
+        } elseif (preg_match('/^TOUR-(\d+)$/', $reference, $m)) {
             $tour = Tour::with('membre', 'pot.tresorier')->whereKey($m[1])->whereNotNull('verse_le')->first();
             if ($tour) {
                 $document = [

@@ -110,6 +110,36 @@ class ParcoursCompletTest extends TestCase
         $this->postJson('/api/auth/otp/request', ['telephone' => '771234567'])->assertStatus(503);
     }
 
+    public function test_attestation_par_periode_verifiable_en_ligne(): void
+    {
+        $h = ['Authorization' => 'Bearer ' . $this->connecter()];
+        $pot = $this->postJson('/api/pots', ['nom' => 'Tontine E', 'montant' => 2000, 'periode' => 'hebdomadaire', 'date_debut' => now()->subDays(20)->toDateString()], $h)->json();
+        $m = $this->postJson('/api/membres', ['pot_id' => $pot['id'], 'nom' => 'Ndeye Fall', 'telephone' => '774445566', 'consentement' => true, 'a_whatsapp' => false], $h)->json();
+
+        $this->travelTo(now()->subDays(10));
+        $this->postJson('/api/cotisations/especes', ['membre_id' => $m['id'], 'montant' => 2000], $h)->assertCreated();
+        $this->travelBack();
+        $this->postJson('/api/cotisations/especes', ['membre_id' => $m['id'], 'montant' => 2000], $h)->assertCreated();
+
+        // Période limitée aux 3 derniers jours : un seul versement compté
+        $du = now()->subDays(3)->toDateString();
+        $au = now()->toDateString();
+        $this->get("/api/membres/{$m['id']}/attestation?du={$du}&au={$au}", $h)->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $att = \App\Models\Attestation::latest('id')->first();
+        $this->assertSame(2000, $att->total);
+        $this->assertSame(1, $att->nombre_versements);
+        $this->assertStringStartsWith('ATT-', $att->reference);
+
+        // Dates incohérentes refusées
+        $this->getJson("/api/membres/{$m['id']}/attestation?du={$au}&au={$du}", $h)->assertStatus(422);
+
+        // Vérification publique : authentique, puis modification détectée
+        $this->get("/verifier/{$att->reference}")->assertOk()->assertSee('Document authentique')->assertSee('N. F.');
+        DB::table('cotisations')->whereIn('reference', $att->references)->update(['montant' => 20000]);
+        $this->get("/verifier/{$att->reference}")->assertSee('Attention : document modifié');
+        $this->get('/verifier/ATT-INEXISTANT')->assertSee('Document introuvable');
+    }
+
     public function test_parcours_tontine_paiement_reel_recu_tour_registre(): void
     {
         $token = $this->connecter();

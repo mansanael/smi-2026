@@ -12,6 +12,7 @@
             <tr><td>Référence</td><td class="mono">{{ $document['reference'] }}</td></tr>
             <tr><td>Tontine</td><td>{{ $document['tontine'] }}</td></tr>
             <tr><td>Membre</td><td>{{ $document['beneficiaire'] }}</td></tr>
+            @isset($document['periode'])<tr><td>Période</td><td>{{ $document['periode'] }}</td></tr>@endisset
             @isset($document['mode'])<tr><td>Moyen</td><td>{{ $document['mode'] }}</td></tr>@endisset
             <tr><td>Date</td><td>{{ $document['date']?->format('d/m/Y H:i') }}</td></tr>
             <tr><td>Trésorière</td><td>{{ $document['tresoriere'] }}</td></tr>

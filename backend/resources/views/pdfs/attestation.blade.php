@@ -2,7 +2,7 @@
 <html lang="fr"><head><meta charset="utf-8"><title>Attestation de participation</title>@include('pdfs._style')</head>
 <body>
 <div class="entete">
-    <div class="ref">Édité le<br><strong>{{ $date->format('d/m/Y H:i') }}</strong></div>
+    <div class="ref">N° <strong class="mono">{{ $attestation->reference }}</strong><br>Édité le {{ $date->format('d/m/Y H:i') }}</div>
     <h1>Attestation de participation à une tontine</h1>
     <div class="sous">{{ config('tontine.nom_service') }} — registre horodaté de la trésorière</div>
 </div>
@@ -16,8 +16,14 @@
     @if($membre->adresse)<tr><td class="l">Adresse</td><td>{{ $membre->adresse }}</td></tr>@endif
     <tr><td class="l">Inscrit le</td><td>{{ $membre->created_at->format('d/m/Y') }} (consentement CDP le {{ $membre->consentement_date?->format('d/m/Y') }})</td></tr>
     <tr><td class="l">Règles de la tontine</td><td>{{ number_format($pot->montant, 0, ',', ' ') }} FCFA par {{ $pot->libellePeriode() }}, début le {{ $pot->date_debut->format('d/m/Y') }}</td></tr>
-    @if($periode)<tr><td class="l">Période concernée</td><td>{{ $periode }}</td></tr>@endif
-    <tr><td class="l">Total des cotisations payées</td><td><strong>{{ number_format($situation['montant_paye'], 0, ',', ' ') }} FCFA</strong> ({{ $cotisations->count() }} versement(s))</td></tr>
+    <tr><td class="l">Période concernée</td><td>
+        @if($attestation->du && $attestation->au) Du {{ $attestation->du->format('d/m/Y') }} au {{ $attestation->au->format('d/m/Y') }}
+        @elseif($attestation->du) Depuis le {{ $attestation->du->format('d/m/Y') }}
+        @elseif($attestation->au) Jusqu'au {{ $attestation->au->format('d/m/Y') }}
+        @else Depuis l'inscription @endif
+    </td></tr>
+    <tr><td class="l">Total payé sur la période</td><td><strong>{{ number_format($attestation->total, 0, ',', ' ') }} FCFA</strong> ({{ $attestation->nombre_versements }} versement(s))</td></tr>
+    <tr><td class="l">Total payé depuis l'inscription</td><td>{{ number_format($situation['montant_paye'], 0, ',', ' ') }} FCFA</td></tr>
     <tr><td class="l">Montant dû à ce jour</td><td>{{ number_format($situation['montant_du'], 0, ',', ' ') }} FCFA</td></tr>
     <tr><td class="l">Reste à payer</td><td>{{ number_format($situation['reste_a_payer'], 0, ',', ' ') }} FCFA</td></tr>
     <tr><td class="l">Tour de bénéfice</td><td>
@@ -46,5 +52,5 @@
 
 <table class="signatures"><tr><td>Signature de la trésorière</td><td>Visa (police, huissier, autorité)</td></tr></table>
 
-<div class="sceau"><span class="mono">Empreinte SHA-256 : {{ $empreinte }}</span><br>Chaque versement listé est vérifiable individuellement à l'adresse {{ url('/verifier') }}/[référence].</div>
+<div class="sceau"><strong>Document scellé.</strong><br><span class="mono">SHA-256 : {{ $empreinte }}</span><br>Vérification de cette attestation : <span class="mono">{{ $url_verification }}</span><br>Chaque versement listé est aussi vérifiable à l'adresse {{ url('/verifier') }}/[référence].</div>
 </body></html>

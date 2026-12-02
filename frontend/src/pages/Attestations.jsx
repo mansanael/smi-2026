@@ -8,7 +8,8 @@ import { usePot } from '../PotContext';
 export default function Attestations() {
   const { pot } = usePot();
   const [membres, setMembres] = useState([]);
-  const [periode, setPeriode] = useState('');
+  const [du, setDu] = useState('');
+  const [au, setAu] = useState('');
   const [err, setErr] = useState('');
   const [ok, setOk] = useState('');
 
@@ -22,7 +23,11 @@ export default function Attestations() {
   const generer = async (m) => {
     setErr('');
     try {
-      await telecharger(`/membres/${m.id}/attestation${periode ? `?periode=${encodeURIComponent(periode)}` : ''}`, `attestation-${m.nom}.pdf`);
+      const params = new URLSearchParams();
+      if (du) params.set('du', du);
+      if (au) params.set('au', au);
+      const qs = params.toString();
+      await telecharger(`/membres/${m.id}/attestation${qs ? `?${qs}` : ''}`, `attestation-${m.nom}.pdf`);
       setOk(`Attestation de ${m.nom} téléchargée.`);
     } catch (e) {
       setErr(erreur(e));
@@ -32,16 +37,23 @@ export default function Attestations() {
   return (
     <>
       <EnTete eyebrow="F8 · ATTESTATIONS" titre="Attestations de participation">
-        Document PDF scellé à présenter en cas de litige (police, huissier, administration) : versements, reste dû, tour reçu et règles de la tontine.
+        Document PDF scellé, avec un numéro unique vérifiable en ligne, à présenter en cas de litige (police, huissier, administration) : versements, reste dû, tour reçu et règles de la tontine.
         Les reçus de chaque paiement sont dans « Encaisser » ; les attestations de remise du pot dans « Tours ».
       </EnTete>
       <Alerte onClose={() => setErr('')}>{err}</Alerte>
       <Alerte type="ok" onClose={() => setOk('')}>{ok}</Alerte>
 
       <div className="card">
-        <div className="field">
-          <label htmlFor="a-periode">Période à indiquer (facultatif)</label>
-          <input id="a-periode" value={periode} onChange={(e) => setPeriode(e.target.value)} placeholder="Ex. Cycle 2026" />
+        <p className="sub" style={{ marginTop: 0 }}>Période couverte (facultatif) : seuls les versements payés entre ces deux dates sont comptés. Laissez vide pour tout l’historique.</p>
+        <div className="form">
+          <div className="field">
+            <label htmlFor="a-du">Du</label>
+            <input id="a-du" type="date" value={du} onChange={(e) => setDu(e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="a-au">Au</label>
+            <input id="a-au" type="date" value={au} min={du || undefined} onChange={(e) => setAu(e.target.value)} />
+          </div>
         </div>
       </div>
 
