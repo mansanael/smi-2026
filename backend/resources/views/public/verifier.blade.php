@@ -6,7 +6,7 @@
     @else
         @php $integre = $document['empreinte_enregistree'] && hash_equals($document['empreinte_enregistree'], $document['empreinte']); @endphp
         <h1 class="{{ $integre ? 'ok' : 'ko' }}">{{ $integre ? 'Document authentique' : 'Attention : document modifié' }}</h1>
-        <p class="gris">{{ $document['type'] }} enregistré dans le registre de la trésorière.</p>
+        <p class="gris">{{ $document['type'] }} {{ str_starts_with($document['type'], 'Attestation') ? 'enregistrée' : 'enregistré' }} dans le registre de la trésorière.</p>
         <div class="grand">{{ number_format($document['montant'], 0, ',', ' ') }} FCFA</div>
         <table>
             <tr><td>Référence</td><td class="mono">{{ $document['reference'] }}</td></tr>
