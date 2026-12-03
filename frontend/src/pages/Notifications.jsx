@@ -14,6 +14,7 @@ export default function Notifications() {
   const [membres, setMembres] = useState([]);
   const [historique, setHistorique] = useState([]);
   const [envoi, setEnvoi] = useState(null);
+  const [services, setServices] = useState({});
   const [err, setErr] = useState('');
   const [ok, setOk] = useState('');
 
@@ -23,6 +24,7 @@ export default function Notifications() {
       const [m, n] = await Promise.all([api.get('/membres', { params: { pot_id: pot.id } }), api.get('/notifications', { params: { pot_id: pot.id } })]);
       setMembres(m.data);
       setHistorique(n.data);
+      setServices((await api.get('/confidentialite')).data.canaux || {});
     } catch (e) {
       setErr(erreur(e));
     }
@@ -51,6 +53,17 @@ export default function Notifications() {
     }
   };
 
+  const appelerMoiMeme = async (m) => {
+    setErr('');
+    try {
+      await api.post('/notifications/appel-manuel', { membre_id: m.id });
+    } catch (e) {
+      setErr(`${m.nom} : ${erreur(e)}`);
+    }
+    window.location.href = `tel:${m.telephone}`;
+    setOk(`Appel de ${m.nom} noté dans le registre.`);
+  };
+
   const enRetard = membres.filter((m) => m.reste_a_payer > 0).sort((a, b) => b.jours_retard - a.jours_retard);
 
   return (
@@ -63,7 +76,7 @@ export default function Notifications() {
 
       <section className="card">
         <h2>Membres qui doivent de l’argent</h2>
-        <p className="sub">« Mon WhatsApp » ouvre votre propre WhatsApp avec le rappel déjà écrit (gratuit ; le ton devient urgent si le membre est en retard). « Rappel SMS », « Urgent » et « Appel » partent automatiquement par les services configurés.</p>
+        <p className="sub">« Mon WhatsApp » ouvre votre propre WhatsApp avec le rappel déjà écrit (gratuit ; le ton devient urgent si le membre est en retard). « Appeler » lance l’appel depuis votre téléphone et le note dans le registre. « Rappel SMS » et « Urgent » partent automatiquement par les services configurés.</p>
         {enRetard.length === 0 ? <div className="empty">Tout le monde est à jour.</div> : (
           <div className="liste">
             {enRetard.map((m) => (
@@ -76,7 +89,9 @@ export default function Notifications() {
                   <BoutonWhatsApp endpoint={`/whatsapp/membres/${m.id}`} params={{ type: 'rappel' }} nom={m.nom} onOk={setOk} onErreur={setErr} />
                   <button type="button" className="btn btn-sm" disabled={!!envoi} onClick={() => envoyer(m, 'rappel')}>Rappel SMS</button>
                   <button type="button" className="btn btn-sm btn-danger" disabled={!!envoi} onClick={() => envoyer(m, 'urgent')}>Urgent</button>
-                  <button type="button" className="btn btn-sm" disabled={!!envoi} onClick={() => window.confirm(`Appeler ${m.nom} (message vocal automatique) ?`) && envoyer(m, 'appel')}>Appel</button>
+                  {services.appel
+                    ? <button type="button" className="btn btn-sm" disabled={!!envoi} onClick={() => window.confirm(`Appeler ${m.nom} (message vocal automatique) ?`) && envoyer(m, 'appel')}>Appel auto</button>
+                    : <button type="button" className="btn btn-sm" onClick={() => appelerMoiMeme(m)}>Appeler</button>}
                 </div>
               </div>
             ))}

@@ -73,6 +73,7 @@ Route::middleware(['auth:sanctum', 'throttle:120,1'])->group(function () {
     Route::get('/notifications', [NotificationController::class, 'index']);
     Route::post('/notifications/rappel', [NotificationController::class, 'rappel'])->middleware('throttle:30,1');
     Route::post('/notifications/appel', [NotificationController::class, 'appel'])->middleware('throttle:10,1');
+    Route::post('/notifications/appel-manuel', [NotificationController::class, 'appelManuel'])->middleware('throttle:30,1');
 
     // F5 — Registre
     Route::get('/registre', [RegistreController::class, 'index']);

@@ -87,7 +87,7 @@ export default function Confidentialite() {
   const interrupteurs = [
     ['rappels_whatsapp', 'Messages WhatsApp', 'Canal principal pour les rappels, reçus et annonces de tour.'],
     ['repli_sms', 'Repli par SMS', 'Si WhatsApp échoue ou n’est pas lu sous 24 h, un SMS est envoyé.'],
-    ['appel_vocal_critique', 'Appel vocal en cas de retard grave', 'Message vocal automatique en français (coût plus élevé).'],
+    ['appel_vocal_critique', 'Appel vocal automatique en cas de retard grave', 'Message vocal automatique en français (service payant, étape ultérieure). En attendant, le bouton « Appeler » de l’écran Rappels lance l’appel depuis votre téléphone.'],
   ];
 
   return (

@@ -140,6 +140,17 @@ class ParcoursCompletTest extends TestCase
         $this->get('/verifier/ATT-INEXISTANT')->assertSee('Document introuvable');
     }
 
+    public function test_appel_depuis_le_telephone_de_la_tresoriere_est_trace(): void
+    {
+        $h = ['Authorization' => 'Bearer ' . $this->connecter()];
+        $pot = $this->postJson('/api/pots', ['nom' => 'Tontine F', 'montant' => 1000, 'periode' => 'hebdomadaire', 'date_debut' => now()->subDays(10)->toDateString()], $h)->json();
+        $m = $this->postJson('/api/membres', ['pot_id' => $pot['id'], 'nom' => 'Coumba Sy', 'telephone' => '775556677', 'consentement' => true], $h)->json();
+
+        $this->postJson('/api/notifications/appel-manuel', ['membre_id' => $m['id']], $h)
+            ->assertOk()->assertJson(['telephone' => '+221775556677']);
+        $this->assertTrue(AuditLog::where('action', 'appel_manuel')->where('description', 'like', '%Coumba Sy%')->exists());
+    }
+
     public function test_parcours_tontine_paiement_reel_recu_tour_registre(): void
     {
         $token = $this->connecter();

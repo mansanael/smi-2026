@@ -74,6 +74,22 @@ class NotificationController extends Controller
         return $this->reponse([$n]);
     }
 
+    /**
+     * Appel passé par la trésorière depuis son propre téléphone (gratuit,
+     * sans fournisseur) : l'application ouvre le numéroteur et trace l'appel.
+     */
+    public function appelManuel(Request $request)
+    {
+        $data = $request->validate(['membre_id' => ['required', 'integer', 'exists:membres,id']]);
+        $membre = $this->autoriserMembre(Membre::with('pot', 'tour')->findOrFail($data['membre_id']));
+        $s = $membre->situation();
+        AuditService::log('appel_manuel', "Appel téléphonique de la trésorière à « {$membre->nom} » (reste à payer : "
+            . number_format(max($s['reste_a_payer'], 0), 0, ',', ' ') . ' FCFA'
+            . ($s['jours_retard'] > 0 ? ", {$s['jours_retard']} j de retard" : '') . ')', 'membres', $membre->id);
+
+        return response()->json(['message' => 'Appel noté dans le registre.', 'telephone' => $membre->telephone]);
+    }
+
     private function reponse(array $tentatives)
     {
         $ok = collect($tentatives)->firstWhere('statut', 'envoye');
