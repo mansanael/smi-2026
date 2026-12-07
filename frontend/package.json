@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:enligne": "vite build --mode enligne --base=/spa/ --outDir ../backend/public/spa --emptyOutDir",
     "preview": "vite preview"
   },
   "dependencies": {
