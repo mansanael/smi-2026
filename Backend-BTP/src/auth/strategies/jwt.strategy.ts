@@ -17,6 +17,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     // Ce retour est attaché à req.user dans chaque requête authentifiée
     return {
       id: payload.sub,
+      jury: payload.jury === true,
       email: payload.email,
       role: payload.role,
       nom: payload.nom,

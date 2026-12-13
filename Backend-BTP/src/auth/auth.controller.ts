@@ -1,4 +1,4 @@
-import { Controller, Post, Body, Get, Patch, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
+import { Controller, ForbiddenException, Header, Post, Body, Get, Patch, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
 import { UpdateProfilDto } from '../utilisateurs/dto/update-profil.dto';
 import { ChangerMotDePasseDto } from '../utilisateurs/dto/changer-mot-de-passe.dto';
 import { AuthService } from './auth.service';
@@ -21,6 +21,20 @@ export class AuthController {
    * Corps : { email, motDePasse }
    * Retourne : { access_token, utilisateur }
    */
+  @UseGuards(JwtAuthGuard)
+  @Header('Cache-Control', 'no-store')
+  @Post('jury/invitations')
+  invitations(@UtilisateurCourant() user: any) {
+    if (user.role !== RoleUtilisateur.DIRECTEUR_GENERAL) throw new ForbiddenException();
+    return this.authService.invitations(user.id);
+  }
+
+  @Header('Cache-Control', 'no-store')
+  @Post('jury/session')
+  rejoindre(@Body('code') code: unknown) {
+    return this.authService.rejoindre(code);
+  }
+
   @Post('login')
   @HttpCode(HttpStatus.OK)
   login(@Body() loginDto: LoginDto) {
@@ -76,6 +90,7 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @Patch('profil')
   updateProfil(@UtilisateurCourant() user: any, @Body() dto: UpdateProfilDto) {
+    if (user.jury) throw new ForbiddenException();
     return this.utilisateursService.updateProfil(user.id, dto);
   }
 
@@ -86,6 +101,7 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @Patch('mot-de-passe')
   changerMotDePasse(@UtilisateurCourant() user: any, @Body() dto: ChangerMotDePasseDto) {
+    if (user.jury) throw new ForbiddenException();
     return this.utilisateursService.changerMotDePasse(user.id, dto.ancienMotDePasse, dto.nouveauMotDePasse);
   }
 }
