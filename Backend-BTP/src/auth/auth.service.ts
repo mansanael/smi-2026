@@ -2,7 +2,9 @@ import { createHmac } from 'node:crypto';
 import { RoleUtilisateur as Role } from '../utilisateurs/entities/utilisateur.entity';
 
 // Heure de Dakar (UTC). Les captures restent valides jusqu’à cette échéance commune.
-const FIN_JURY = Date.parse('2026-12-16T20:00:00Z') / 1000;
+const FIN_JURY = Date.parse('2026-12-17T20:00:00Z') / 1000;
+// La date signée reste celle des QR déjà imprimés. Le serveur applique FIN_JURY.
+const DATE_SIGNEE_JURY = Date.parse('2026-12-16T20:00:00Z') / 1000;
 const jury = [
   ['cp@btpdemo.sn', Role.CHEF_PROJET],
   ['client@btpdemo.sn', Role.MAITRE_OUVRAGE_EXTERNE],
@@ -52,18 +54,18 @@ export class AuthService {
     if (Date.now() >= exp * 1000) throw new ForbiddenException('Accès du jury expirés.');
     return Promise.all(jury.map(async (_, index) => {
       const u = await this.compte(index);
-      return { role: u.role, exp, code: [index, exp, invitation(index, exp, u.id)].join('.') };
+      return { role: u.role, exp, code: [index, DATE_SIGNEE_JURY, invitation(index, DATE_SIGNEE_JURY, u.id)].join('.') };
     }));
   }
 
   async rejoindre(code: unknown) {
     if (typeof code !== 'string' || !/^[012]\.\d{10}\.[A-Za-z0-9_-]{43}$/.test(code)) throw new UnauthorizedException();
     const [index, date, signature] = code.split('.');
-    const exp = Number(date);
+    const exp = FIN_JURY;
     const now = Math.floor(Date.now()/1000);
-    if (exp <= now || exp !== FIN_JURY) throw new UnauthorizedException();
+    if (exp <= now || Number(date) !== DATE_SIGNEE_JURY) throw new UnauthorizedException();
     const u = await this.compte(Number(index));
-    if (signature !== invitation(Number(index), exp, u.id)) throw new UnauthorizedException();
+    if (signature !== invitation(Number(index), DATE_SIGNEE_JURY, u.id)) throw new UnauthorizedException();
     const { id, email, role, nom, prenom, telephone, poste, photo } = u;
     return {
       access_token: this.jwtService.sign({ sub: id, email, role, nom, prenom, jury: true, iat: now }, { expiresIn: exp - now }),

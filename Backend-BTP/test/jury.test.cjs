@@ -18,11 +18,12 @@ test('DG uniquement, trois rôles fixes et échéance commune', async () => {
   Date.now = () => Date.parse('2026-12-13T23:30:00Z')
   const codes = await service.invitations('directeur_general')
   assert.deepEqual(codes.map(x=>x.role), Object.values(roles))
-  assert.equal(codes[0].exp*1000,Date.parse('2026-12-16T20:00:00Z'))
+  assert.equal(codes[0].exp*1000,Date.parse('2026-12-17T20:00:00Z'))
+  for (const { code } of codes) assert.equal(Number(code.split('.')[1])*1000, Date.parse('2026-12-16T20:00:00Z'))
   Date.now = () => Date.parse('2026-12-16T10:00:00Z')
   assert.deepEqual(await service.invitations('directeur_general'), codes)
   for (const item of codes) await service.rejoindre(item.code)
-  Date.now = () => Date.parse('2026-12-16T19:59:59Z')
+  Date.now = () => Date.parse('2026-12-17T19:59:59Z')
   const tokens = []
     for(const { code, role, exp } of codes) {
       const session = await service.rejoindre(code)
